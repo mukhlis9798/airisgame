@@ -48,9 +48,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
+import com.pocketdev.airisgame.core.LanguageManager
+import com.pocketdev.airisgame.core.RewardManager
 import com.pocketdev.airisgame.ui.components.AppBackButton
 import com.pocketdev.airisgame.ui.components.ConfettiOverlay
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
 import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
+import com.pocketdev.airisgame.ui.components.WorldTheme
 import com.pocketdev.airisgame.ui.components.rememberConfettiState
 import com.pocketdev.airisgame.ui.theme.BubblePink
 import com.pocketdev.airisgame.ui.theme.CandyCoral
@@ -78,7 +82,8 @@ private class BalloonPhysics(
     var swayPhase: Float,
     val color: Color,
     val content: String,
-    val spokenName: String
+    val spokenEn: String,
+    val spokenBm: String
 )
 
 private class BalloonBurst(
@@ -115,34 +120,31 @@ fun BalloonsScreen(onBack: () -> Unit) {
     )
 
     val balloonCatalog = listOf(
-        Pair("1", "One!"),
-        Pair("2", "Two!"),
-        Pair("3", "Three!"),
-        Pair("4", "Four!"),
-        Pair("5", "Five!"),
-        Pair("6", "Six!"),
-        Pair("7", "Seven!"),
-        Pair("8", "Eight!"),
-        Pair("9", "Nine!"),
-        Pair("10", "Ten!"),
-        Pair("🍎", "Red Apple!"),
-        Pair("🍌", "Yellow Banana!"),
-        Pair("🍓", "Sweet Strawberry!"),
-        Pair("⭐", "Golden Star!"),
-        Pair("🍊", "Orange!"),
-        Pair("🐱", "Kitty Cat!"),
-        Pair("🐶", "Puppy Dog!"),
-        Pair("🎈", "Airis Balloon!")
+        Triple("1", "One!", "Satu!"),
+        Triple("2", "Two!", "Dua!"),
+        Triple("3", "Three!", "Tiga!"),
+        Triple("4", "Four!", "Empat!"),
+        Triple("5", "Five!", "Lima!"),
+        Triple("6", "Six!", "Enam!"),
+        Triple("7", "Seven!", "Tujuh!"),
+        Triple("8", "Eight!", "Lapan!"),
+        Triple("9", "Nine!", "Sembilan!"),
+        Triple("10", "Ten!", "Sepuluh!"),
+        Triple("🍎", "Red Apple!", "Epal Merah!"),
+        Triple("🍌", "Yellow Banana!", "Pisang Kuning!"),
+        Triple("🍓", "Sweet Strawberry!", "Strawberi Manis!"),
+        Triple("⭐", "Golden Star!", "Bintang Emas!"),
+        Triple("🍊", "Orange!", "Buah Oren!"),
+        Triple("🐱", "Kitty Cat!", "Kucing Comel!"),
+        Triple("🐶", "Puppy Dog!", "Anak Anjing!"),
+        Triple("🎈", "Airis Balloon!", "Belon Airis!")
     )
 
     val balloons = remember { ArrayList<BalloonPhysics>() }
     val bursts = remember { ArrayList<BalloonBurst>() }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
+    HappyWorldBackdrop(theme = WorldTheme.ROAD_SKY) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val heightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
@@ -166,7 +168,8 @@ fun BalloonsScreen(onBack: () -> Unit) {
                     swayPhase = rand.nextFloat() * 2 * PI.toFloat(),
                     color = col,
                     content = pick.first,
-                    spokenName = pick.second
+                    spokenEn = pick.second,
+                    spokenBm = pick.third
                 )
             }
 
@@ -247,7 +250,7 @@ fun BalloonsScreen(onBack: () -> Unit) {
                             val popped = balloons.removeAt(hitIndex)
                             poppedCount++
                             SoundEngine.playPop()
-                            SpeechEngine.speak(popped.spokenName)
+                            SpeechEngine.speak(if (LanguageManager.isMalay()) popped.spokenBm else popped.spokenEn)
 
                             // Spawn burst shards directly in physics
                             for (p in 0 until 14) {
@@ -270,9 +273,10 @@ fun BalloonsScreen(onBack: () -> Unit) {
 
                             // Milestone celebration every 5 pops
                             if (poppedCount % 5 == 0) {
+                                RewardManager.awardStars(1)
                                 SoundEngine.playCelebrationFanfare()
                                 SpeechEngine.speak(
-                                    if (com.pocketdev.airisgame.core.LanguageManager.isMalay())
+                                    if (LanguageManager.isMalay())
                                         "Hebat! $poppedCount belon meletup!"
                                     else
                                         "Hooray! $poppedCount balloons popped!"
@@ -388,5 +392,6 @@ fun BalloonsScreen(onBack: () -> Unit) {
         )
 
         ConfettiOverlay(state = confettiState)
+        }
     }
 }

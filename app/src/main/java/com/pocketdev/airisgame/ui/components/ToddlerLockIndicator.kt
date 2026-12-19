@@ -46,7 +46,8 @@ fun ToddlerLockIndicator(
     isPinned: Boolean,
     onLockRequested: () -> Unit,
     onUnlockConfirmed: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    buttonSize: androidx.compose.ui.unit.Dp = 44.dp
 ) {
     val haptic = LocalHapticFeedback.current
     var isHolding by remember { mutableStateOf(false) }
@@ -82,7 +83,7 @@ fun ToddlerLockIndicator(
 
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(
                 if (isPinned) Color(0xFFFEE2E2)
@@ -124,7 +125,7 @@ fun ToddlerLockIndicator(
             if (isHolding || animatedProgress > 0.01f) {
                 CircularProgressIndicator(
                     progress = animatedProgress,
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier.size(buttonSize - 2.dp),
                     color = CandyCoral,
                     strokeWidth = 3.5.dp
                 )

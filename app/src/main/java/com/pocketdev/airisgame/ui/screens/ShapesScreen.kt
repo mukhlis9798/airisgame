@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,10 +57,13 @@ import androidx.compose.ui.unit.sp
 import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.LanguageManager
+import com.pocketdev.airisgame.core.RewardManager
 import androidx.compose.foundation.border
 import com.pocketdev.airisgame.ui.components.AppBackButton
 import com.pocketdev.airisgame.ui.components.ConfettiOverlay
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
 import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
+import com.pocketdev.airisgame.ui.components.WorldTheme
 import com.pocketdev.airisgame.ui.components.rememberConfettiState
 import com.pocketdev.airisgame.ui.theme.CandyCoral
 import com.pocketdev.airisgame.ui.theme.MagicLavender
@@ -123,13 +128,14 @@ fun ShapesScreen(onBack: () -> Unit) {
         )
     )
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
+    val config = LocalConfiguration.current
+    val isLandscape = config.screenWidthDp > config.screenHeightDp
+
+    HappyWorldBackdrop(theme = WorldTheme.SUNSET_PLAY) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Universal Header with integrated Language Switcher and Sound Settings Button
@@ -166,85 +172,114 @@ fun ShapesScreen(onBack: () -> Unit) {
                 }
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Big Target Silhouette Card
-            Box(
-                modifier = Modifier
-                    .size(210.dp)
-                    .scale(targetGlow)
-                    .clip(RoundedCornerShape(36.dp))
-                    .background(Color.White.copy(alpha = 0.92f))
-                    .clickable {
-                        SoundEngine.playBoing()
-                        SpeechEngine.speak(
-                            if (LanguageManager.isMalay()) "Cari bentuk $targetDisplayName!" else "Find the $targetDisplayName!"
+            val targetCard: @Composable (Modifier) -> Unit = { mod ->
+                Box(
+                    modifier = mod
+                        .scale(targetGlow)
+                        .clip(RoundedCornerShape(36.dp))
+                        .background(Color.White.copy(alpha = 0.92f))
+                        .clickable {
+                            SoundEngine.playBoing()
+                            SpeechEngine.speak(
+                                if (LanguageManager.isMalay()) "Cari bentuk $targetDisplayName!" else "Find the $targetDisplayName!"
+                            )
+                        }
+                        .semantics { contentDescription = "Target is $targetDisplayName" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = currentTarget.symbol,
+                            fontSize = if (isLandscape) 68.sp else 86.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = targetDisplayName,
+                            fontSize = if (isLandscape) 20.sp else 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextDark
                         )
                     }
-                    .semantics { contentDescription = "Target is $targetDisplayName" },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = currentTarget.symbol,
-                        fontSize = 86.sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = targetDisplayName,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextDark
-                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            val optionsRow: @Composable (Modifier) -> Unit = { mod ->
+                Row(
+                    modifier = mod,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    currentOptions.forEach { option ->
+                        val optName = if (LanguageManager.isMalay()) option.bmName else option.enName
 
-            Text(
-                text = if (LanguageManager.isMalay()) "Sentuh bentuk yang sepadan di bawah!" else "Tap the matching shape below!",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = TextDark.copy(alpha = 0.75f)
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // 3 Big Choice Cards
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                currentOptions.forEach { option ->
-                    val optName = if (LanguageManager.isMalay()) option.bmName else option.enName
-
-                    ShapeOptionTile(
-                        item = option,
-                        displayName = optName,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            if (option.enName == currentTarget.enName) {
-                                // Correct!
-                                score++
-                                SoundEngine.playCelebrationFanfare()
-                                SpeechEngine.speak(
-                                    if (LanguageManager.isMalay()) "Hebat! Itu $optName!" else "Hooray! That's the $optName!"
-                                )
-                                confettiState.spawn(350f, 400f, 40)
-                                currentIndex = (currentIndex + 1 + Random.nextInt(allShapes.size - 1)) % allShapes.size
-                            } else {
-                                // Friendly retry
-                                SoundEngine.playWobble()
-                                SpeechEngine.speak(
-                                    if (LanguageManager.isMalay()) "Itu $optName! Jom cari $targetDisplayName!" else "That's a $optName! Let's find $targetDisplayName!"
-                                )
+                        ShapeOptionTile(
+                            item = option,
+                            displayName = optName,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (option.enName == currentTarget.enName) {
+                                    score++
+                                    SoundEngine.playCelebrationFanfare()
+                                    RewardManager.awardStars(1)
+                                    SpeechEngine.speak(
+                                        if (LanguageManager.isMalay()) "Hebat! Itu $optName!" else "Hooray! That's the $optName!"
+                                    )
+                                    confettiState.spawn(350f, 400f, 40)
+                                    currentIndex = (currentIndex + 1 + Random.nextInt(allShapes.size - 1)) % allShapes.size
+                                } else {
+                                    SoundEngine.playWobble()
+                                    SpeechEngine.speak(
+                                        if (LanguageManager.isMalay()) "Itu $optName! Jom cari $targetDisplayName!" else "That's a $optName! Let's find $targetDisplayName!"
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
+            }
+
+            val promptText = if (LanguageManager.isMalay()) "Sentuh bentuk yang sepadan!" else "Tap the matching shape!"
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(0.36f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        targetCard(Modifier.size(176.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = promptText,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextDark.copy(alpha = 0.78f)
+                        )
+                    }
+                    optionsRow(Modifier.weight(0.64f))
+                }
+            } else {
+                Spacer(modifier = Modifier.height(20.dp))
+                targetCard(Modifier.size(210.dp))
+                Spacer(modifier = Modifier.height(24.dp))
+                Text(
+                    text = promptText,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextDark.copy(alpha = 0.75f)
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                optionsRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             }
         }
 

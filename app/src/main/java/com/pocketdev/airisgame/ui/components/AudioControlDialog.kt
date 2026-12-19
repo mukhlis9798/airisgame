@@ -13,22 +13,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,12 +43,10 @@ import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.LanguageManager
 import com.pocketdev.airisgame.ui.theme.CandyCoral
-import com.pocketdev.airisgame.ui.theme.CoralShadow
+import com.pocketdev.airisgame.ui.theme.MagicLavender
 import com.pocketdev.airisgame.ui.theme.SkyShadow
 import com.pocketdev.airisgame.ui.theme.SkyVibrant
-import com.pocketdev.airisgame.ui.theme.SunnyYellow
 import com.pocketdev.airisgame.ui.theme.TextDark
-import com.pocketdev.airisgame.ui.theme.WarmOrange
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -70,10 +72,10 @@ fun AudioControlDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Header Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -83,17 +85,16 @@ fun AudioControlDialog(
                             Text(
                                 text = LanguageManager.audioDialogTitle(),
                                 fontSize = 22.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Bold,
                                 color = TextDark
                             )
                             Text(
-                                text = if (LanguageManager.isMalay()) "Sesuaikan kelantangan audio" else "Adjust volume levels",
+                                text = if (LanguageManager.isMalay()) "Sesuaikan kelantangan & muzik" else "Adjust voice, effects & music",
                                 fontSize = 12.sp,
                                 color = Color.Gray
                             )
                         }
 
-                        // Close button
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
@@ -114,27 +115,23 @@ fun AudioControlDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    // SECTION 1: Voice & Learning Volume (ABC Phonics, Letters, Xylophone)
+                    // 1. Voice & Phonics
                     VolumeControlCard(
                         title = LanguageManager.voiceVolumeLabel(),
                         subtitle = LanguageManager.voiceVolumeSub(),
-                        iconLabel = "🗣️",
+                        badgeText = "ABC",
                         volume = AudioSettings.voiceVolume,
                         isMuted = AudioSettings.isVoiceMuted,
                         accentColor = SkyVibrant,
                         onVolumeChange = {
                             AudioSettings.voiceVolume = it
-                            if (AudioSettings.isVoiceMuted && it > 0.05f) {
-                                AudioSettings.isVoiceMuted = false
-                            }
+                            if (AudioSettings.isVoiceMuted && it > 0.05f) AudioSettings.isVoiceMuted = false
                         },
                         onToggleMute = {
                             AudioSettings.toggleVoiceMute()
-                            if (!AudioSettings.isVoiceMuted) {
-                                SoundEngine.playSparkle()
-                            }
+                            if (!AudioSettings.isVoiceMuted) SoundEngine.playSparkle()
                         },
                         testButtonText = LanguageManager.testVoiceBtn(),
                         onTest = {
@@ -144,37 +141,51 @@ fun AudioControlDialog(
                         }
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    // SECTION 2: Sound Effects & Fun (Animals, Vehicles, Pops, Celebrations)
+                    // 2. Sound Effects
                     VolumeControlCard(
                         title = LanguageManager.sfxVolumeLabel(),
                         subtitle = LanguageManager.sfxVolumeSub(),
-                        iconLabel = "🎵",
+                        badgeText = "SFX",
                         volume = AudioSettings.sfxVolume,
                         isMuted = AudioSettings.isSfxMuted,
                         accentColor = CandyCoral,
                         onVolumeChange = {
                             AudioSettings.sfxVolume = it
-                            if (AudioSettings.isSfxMuted && it > 0.05f) {
-                                AudioSettings.isSfxMuted = false
-                            }
+                            if (AudioSettings.isSfxMuted && it > 0.05f) AudioSettings.isSfxMuted = false
                         },
                         onToggleMute = {
                             AudioSettings.toggleSfxMute()
-                            if (!AudioSettings.isSfxMuted) {
-                                SoundEngine.playSparkle()
-                            }
+                            if (!AudioSettings.isSfxMuted) SoundEngine.playSparkle()
                         },
                         testButtonText = LanguageManager.testSfxBtn(),
-                        onTest = {
-                            SoundEngine.playCelebrationFanfare()
-                        }
+                        onTest = { SoundEngine.playCelebrationFanfare() }
                     )
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    // Done Button
+                    // 3. Background Happy Music Loop
+                    VolumeControlCard(
+                        title = LanguageManager.musicVolumeLabel(),
+                        subtitle = LanguageManager.musicVolumeSub(),
+                        badgeIcon = Icons.Rounded.Star,
+                        volume = AudioSettings.musicVolume,
+                        isMuted = AudioSettings.isMusicMuted,
+                        accentColor = MagicLavender,
+                        onVolumeChange = {
+                            AudioSettings.musicVolume = it
+                            if (AudioSettings.isMusicMuted && it > 0.05f) AudioSettings.isMusicMuted = false
+                        },
+                        onToggleMute = {
+                            AudioSettings.toggleMusicMute()
+                        },
+                        testButtonText = null,
+                        onTest = null
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
                     ToddlerButton(
                         text = LanguageManager.doneBtn(),
                         buttonColor = SkyVibrant,
@@ -196,14 +207,15 @@ fun AudioControlDialog(
 private fun VolumeControlCard(
     title: String,
     subtitle: String,
-    iconLabel: String,
+    accentColor: Color,
     volume: Float,
     isMuted: Boolean,
-    accentColor: Color,
     onVolumeChange: (Float) -> Unit,
     onToggleMute: () -> Unit,
-    testButtonText: String,
-    onTest: () -> Unit
+    badgeText: String? = null,
+    badgeIcon: ImageVector? = null,
+    testButtonText: String? = null,
+    onTest: (() -> Unit)? = null
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -216,7 +228,6 @@ private fun VolumeControlCard(
                 .fillMaxWidth()
                 .padding(14.dp)
         ) {
-            // Title & Mute Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -226,8 +237,30 @@ private fun VolumeControlCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = iconLabel, fontSize = 20.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(accentColor.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (badgeIcon != null) {
+                            Icon(
+                                imageVector = badgeIcon,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else if (badgeText != null) {
+                            Text(
+                                text = badgeText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accentColor
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
                             text = title,
@@ -244,7 +277,6 @@ private fun VolumeControlCard(
                     }
                 }
 
-                // Mute / Unmute Pill
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -259,7 +291,7 @@ private fun VolumeControlCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (isMuted) (if (LanguageManager.isMalay()) "Bisu" else "Muted") else (if (LanguageManager.isMalay()) "Aktif" else "Active"),
+                        text = if (isMuted) (if (LanguageManager.isMalay()) "Bisu" else "Off") else (if (LanguageManager.isMalay()) "Aktif" else "On"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isMuted) CandyCoral else accentColor
@@ -267,9 +299,8 @@ private fun VolumeControlCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Slider & Percentage
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -286,7 +317,7 @@ private fun VolumeControlCard(
                     )
                 )
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Text(
                     text = "${if (isMuted) 0 else (volume * 100).toInt()}%",
@@ -297,26 +328,34 @@ private fun VolumeControlCard(
                 )
             }
 
-            // Quick Test Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White)
-                        .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
-                        .clickable { onTest() }
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
+            if (testButtonText != null && onTest != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Text(
-                        text = "▶ $testButtonText",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextDark
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                            .clickable { onTest() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = testButtonText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextDark
+                        )
+                    }
                 }
             }
         }

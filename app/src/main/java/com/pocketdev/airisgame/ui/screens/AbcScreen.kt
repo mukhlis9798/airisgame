@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,10 +56,13 @@ import com.pocketdev.airisgame.R
 import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.LanguageManager
+import com.pocketdev.airisgame.core.RewardManager
 import com.pocketdev.airisgame.ui.components.ConfettiOverlay
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
 import com.pocketdev.airisgame.ui.components.ModePillButton
 import com.pocketdev.airisgame.ui.components.RealImageOrEmoji
 import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
+import com.pocketdev.airisgame.ui.components.WorldTheme
 import com.pocketdev.airisgame.ui.components.rememberConfettiState
 import com.pocketdev.airisgame.ui.theme.BubblePink
 import com.pocketdev.airisgame.ui.theme.CandyCoral
@@ -176,13 +180,11 @@ fun AbcScreen(onBack: () -> Unit) {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
+    HappyWorldBackdrop(theme = WorldTheme.SUNNY_PARK) {
         Column(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
         ) {
             // Header Bar with integrated Language Switcher and Sound Settings Button
             ToddlerAppHeader(
@@ -260,6 +262,7 @@ fun AbcScreen(onBack: () -> Unit) {
                                 val target = alphabet[targetIndex]
                                 if (item.letter == target.letter) {
                                     SoundEngine.playCelebrationFanfare()
+                                    RewardManager.awardStars(1)
                                     SpeechEngine.speak(
                                         if (LanguageManager.isMalay())
                                             "Hebat! Huruf ${item.letter} untuk $word!"
@@ -282,9 +285,9 @@ fun AbcScreen(onBack: () -> Unit) {
                                 SoundEngine.playBoing()
                                 SpeechEngine.speak(
                                     if (LanguageManager.isMalay())
-                                        "${item.letter}... ${item.letter} untuk $word!"
+                                        "${item.letter} untuk $word!"
                                     else
-                                        "${item.letter}... ${item.letter} is for $word!"
+                                        "${item.letter} is for $word!"
                                 )
                                 confettiState.spawn(320f, 380f, 15)
                             }

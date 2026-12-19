@@ -18,15 +18,19 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -65,10 +69,19 @@ import com.pocketdev.airisgame.R
 import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.LanguageManager
+import com.pocketdev.airisgame.core.RewardManager
 import com.pocketdev.airisgame.ui.components.ConfettiOverlay
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
 import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
 import com.pocketdev.airisgame.ui.components.ToddlerButton
+import com.pocketdev.airisgame.ui.components.WorldTheme
+import com.pocketdev.airisgame.ui.components.buildArrowPath
+import com.pocketdev.airisgame.ui.components.buildSmoothStrokePath
+import com.pocketdev.airisgame.ui.components.densifyStroke
 import com.pocketdev.airisgame.ui.components.rememberConfettiState
+import com.pocketdev.airisgame.ui.components.sampleCubic
+import com.pocketdev.airisgame.ui.components.sampleEllipse
+import com.pocketdev.airisgame.ui.components.sampleSegment
 import com.pocketdev.airisgame.ui.theme.CandyCoral
 import com.pocketdev.airisgame.ui.theme.CoralShadow
 import com.pocketdev.airisgame.ui.theme.SkyGradient
@@ -95,13 +108,13 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
     val config = LocalConfiguration.current
     val screenWidth = config.screenWidthDp
     val isTablet = screenWidth >= 600
+    val isLandscape = screenWidth > config.screenHeightDp
 
     var selectedIndex by remember { mutableStateOf(0) }
     var currentStrokeIndex by remember { mutableStateOf(0) }
     var isCompleted by remember { mutableStateOf(false) }
 
-    val userLiveTrace = remember { mutableStateListOf<Offset>() }
-    val coveredPoints = remember { mutableStateListOf<Int>() }
+    var strokeProgressIdx by remember { mutableStateOf(0) }
 
     val infiniteTransition = rememberInfiniteTransition()
     val pulseScale by infiniteTransition.animateFloat(
@@ -115,7 +128,7 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
 
     val things = remember { getCartoonThings() }
     val currentItem = things[selectedIndex.coerceIn(0, things.lastIndex)]
-    val activeStrokes = currentItem.strokes
+    val activeStrokes = remember(selectedIndex) { currentItem.strokes.map { densifyStroke(it, minStepsPerSeg = 3) } }
 
     // Spring bounce reveal transition when tracing completes
     val revealScale by animateFloatAsState(
@@ -128,20 +141,23 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
 
     LaunchedEffect(selectedIndex) {
         currentStrokeIndex = 0
+        strokeProgressIdx = 0
         isCompleted = false
-        userLiveTrace.clear()
-        coveredPoints.clear()
 
         val name = if (LanguageManager.isMalay()) currentItem.bmName else currentItem.enName
         SpeechEngine.speak(name)
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    // Gently auto-advance to next drawing 2.4s after completing (selector bar stays available!)
+    LaunchedEffect(isCompleted, selectedIndex) {
+        if (isCompleted) {
+            kotlinx.coroutines.delay(2400L)
+            selectedIndex = (selectedIndex + 1) % things.size
+        }
+    }
+
+    HappyWorldBackdrop(theme = WorldTheme.CANDY_CRAFT) {
+        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
             // Header with unified responsive Row (Back, Title, Lang, Sound, Lock)
             ToddlerAppHeader(
                 title = LanguageManager.thingsDotsTitle(),
@@ -149,74 +165,60 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
                 onBack = onBack
             )
 
-            // Horizontal Selector Carousel for all 5 Cartoon Things
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                itemsIndexed(things) { index, item ->
-                    val isSelected = index == selectedIndex
-                    val itemName = if (LanguageManager.isMalay()) item.bmName else item.enName
-
-                    Box(
-                        modifier = Modifier
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(
-                                if (isSelected) currentItem.strokeColor
-                                else Color.White.copy(alpha = 0.94f)
-                            )
-                            .border(
-                                1.5.dp,
-                                if (isSelected) Color.White else Color(0xFFE2E8F0),
-                                RoundedCornerShape(22.dp)
-                            )
-                            .clickable {
-                                if (index != selectedIndex) {
-                                    SoundEngine.playPop()
-                                    selectedIndex = index
-                                }
+            val thingPill: @Composable (Int, CartoonThingInfo, Modifier) -> Unit = { index, item, mod ->
+                val isSelected = index == selectedIndex
+                val itemName = if (LanguageManager.isMalay()) item.bmName else item.enName
+                Box(
+                    modifier = mod
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(if (isSelected) currentItem.strokeColor else Color.White.copy(alpha = 0.94f))
+                        .border(
+                            1.5.dp,
+                            if (isSelected) Color.White else Color(0xFFE2E8F0),
+                            RoundedCornerShape(22.dp)
+                        )
+                        .clickable {
+                            if (index != selectedIndex) {
+                                SoundEngine.playPop()
+                                selectedIndex = index
                             }
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = item.emoji, fontSize = 20.sp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = itemName,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isSelected) Color.White else TextDark
-                            )
                         }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = item.emoji, fontSize = 20.sp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = itemName,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isSelected) Color.White else TextDark
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // CENTER: Tracing Card with Recognizable Cartoon Line-Art & Spring Bounce Reveal
+            val tracingStage: @Composable (Modifier) -> Unit = { cardMod ->
+            // CENTER: Square Tracing Card with Silky Smooth Cartoon Curves & Spring Bounce Reveal
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(28.dp),
+                modifier = cardMod,
+                shape = RoundedCornerShape(30.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
             ) {
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Tracing Canvas with Dashed Line-Art to Solid Strokes
+                    val boardSide = minOf(maxWidth, maxHeight) * 0.92f
+
+                    // Centered SQUARE Canvas — ZERO stretching!
                     Canvas(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp)
+                            .size(boardSide)
+                            .aspectRatio(1f)
                             .pointerInput(selectedIndex, currentStrokeIndex, isCompleted) {
                                 if (isCompleted) return@pointerInput
 
@@ -229,39 +231,41 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
 
                                         if (currentStrokeIndex >= activeStrokes.size) break
                                         val targetStroke = activeStrokes[currentStrokeIndex]
-                                        val hitTolerancePx = 40.dp.toPx()
+                                        val hitTolerancePx = 44.dp.toPx()
 
                                         fun processTouch(pos: Offset) {
-                                            userLiveTrace.add(pos)
-                                            targetStroke.forEachIndexed { ptIdx, normPt ->
-                                                val actualPt = Offset(normPt.x * canvasW, normPt.y * canvasH)
-                                                val dist = hypot(pos.x - actualPt.x, pos.y - actualPt.y)
-                                                if (dist < hitTolerancePx && !coveredPoints.contains(ptIdx)) {
-                                                    coveredPoints.add(ptIdx)
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val lookAhead = minOf(strokeProgressIdx + 12, targetStroke.lastIndex)
+                                            for (idx in strokeProgressIdx..lookAhead) {
+                                                val actualPt = Offset(targetStroke[idx].x * canvasW, targetStroke[idx].y * canvasH)
+                                                if (hypot(pos.x - actualPt.x, pos.y - actualPt.y) < hitTolerancePx) {
+                                                    if (idx > strokeProgressIdx) {
+                                                        strokeProgressIdx = idx
+                                                        if (idx % 5 == 0) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                    }
                                                 }
                                             }
 
-                                            val isStrokeComplete = (coveredPoints.size.toFloat() / targetStroke.size) >= 0.70f ||
-                                                    (coveredPoints.contains(0) && coveredPoints.contains(targetStroke.lastIndex) && coveredPoints.size >= 2)
+                                            val isStrokeComplete = strokeProgressIdx >= (targetStroke.lastIndex * 0.86f).toInt().coerceAtLeast(1)
 
                                             if (isStrokeComplete) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 SoundEngine.playSparkle()
-                                                userLiveTrace.clear()
-                                                coveredPoints.clear()
+                                                strokeProgressIdx = 0
                                                 currentStrokeIndex++
 
                                                 if (currentStrokeIndex >= activeStrokes.size) {
                                                     isCompleted = true
+                                                    RewardManager.awardStars(1)
                                                     currentItem.playSound()
-                                                    confettiState.spawn(300f, 300f, 50)
+                                                    confettiState.spawn(300f, 300f, 55)
                                                     val itemName = if (LanguageManager.isMalay()) currentItem.bmName else currentItem.enName
                                                     SpeechEngine.speak(
                                                         if (LanguageManager.isMalay())
-                                                            "Hebat! Kamu telah melukis $itemName! ${currentItem.emoji}"
+                                                            "Hebat! Kamu melukis $itemName!"
                                                         else
-                                                            "Awesome! You drew $itemName! ${currentItem.emoji}"
+                                                            "Awesome! You drew $itemName!"
                                                     )
                                                 }
                                             }
@@ -272,17 +276,12 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
                                         while (true) {
                                             val event = awaitPointerEvent()
                                             val change = event.changes.firstOrNull { it.id == activePointerId }
-                                            if (change == null || !change.pressed) {
-                                                userLiveTrace.clear()
-                                                break
-                                            }
+                                            if (change == null || !change.pressed) break
                                             if (change.positionChanged()) {
                                                 processTouch(change.position)
                                                 change.consume()
                                             }
-                                            if (isCompleted || currentStrokeIndex >= activeStrokes.size) {
-                                                break
-                                            }
+                                            if (isCompleted || currentStrokeIndex >= activeStrokes.size) break
                                         }
                                     }
                                 }
@@ -290,43 +289,23 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
                     ) {
                         val w = size.width
                         val h = size.height
+                        val trackWidth = (w * 0.068f).coerceIn(14.dp.toPx(), 24.dp.toPx())
 
-                        // 1. FAINT SILHOUETTE STENCIL UNDERNEATH (alpha = 0.08f)
-                        activeStrokes.forEach { strokePts ->
-                            if (strokePts.size > 1) {
-                                val stencilPath = Path().apply {
-                                    moveTo(strokePts[0].x * w, strokePts[0].y * h)
-                                    for (i in 1 until strokePts.size) {
-                                        lineTo(strokePts[i].x * w, strokePts[i].y * h)
-                                    }
-                                }
-                                drawPath(
-                                    path = stencilPath,
-                                    color = Color(0xFF64748B).copy(alpha = 0.12f),
-                                    style = Stroke(
-                                        width = 16.dp.toPx(),
-                                        cap = StrokeCap.Round,
-                                        join = StrokeJoin.Round
-                                    )
-                                )
-                            }
-                        }
-
-                        // 2. UNTRACED CARTOON STROKES AS PLAYFUL DASHED OUTLINES
+                        // 1. ALL UNTRACED STROKES: Soft chunky pill guide + neat dashed spine
                         activeStrokes.forEachIndexed { strokeIdx, strokePts ->
                             if (strokeIdx >= currentStrokeIndex && strokePts.size > 1) {
-                                val dashedPath = Path().apply {
-                                    moveTo(strokePts[0].x * w, strokePts[0].y * h)
-                                    for (i in 1 until strokePts.size) {
-                                        lineTo(strokePts[i].x * w, strokePts[i].y * h)
-                                    }
-                                }
+                                val path = buildSmoothStrokePath(strokePts, w, h)
                                 drawPath(
-                                    path = dashedPath,
-                                    color = Color(0xFFCBD5E1),
+                                    path = path,
+                                    color = if (strokeIdx == currentStrokeIndex) Color(0xFFE2E8F0) else Color(0xFFF1F5F9),
+                                    style = Stroke(width = trackWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                                drawPath(
+                                    path = path,
+                                    color = if (strokeIdx == currentStrokeIndex) currentItem.strokeColor.copy(alpha = 0.55f) else Color(0xFFCBD5E1),
                                     style = Stroke(
-                                        width = 10.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 14f), 0f),
+                                        width = 3.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f), 0f),
                                         cap = StrokeCap.Round,
                                         join = StrokeJoin.Round
                                     )
@@ -334,62 +313,63 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
                             }
                         }
 
-                        // 3. COMPLETED CARTOON STROKES LOCKED INTO SOLID VIBRANT LINES
+                        // 2. COMPLETED STROKES: Silky solid colorful strokes
                         activeStrokes.forEachIndexed { strokeIdx, strokePts ->
                             if (strokeIdx < currentStrokeIndex && strokePts.size > 1) {
-                                val solidPath = Path().apply {
-                                    moveTo(strokePts[0].x * w, strokePts[0].y * h)
-                                    for (i in 1 until strokePts.size) {
-                                        lineTo(strokePts[i].x * w, strokePts[i].y * h)
-                                    }
-                                }
+                                val solidPath = buildSmoothStrokePath(strokePts, w, h)
                                 drawPath(
                                     path = solidPath,
                                     color = currentItem.strokeColor,
-                                    style = Stroke(
-                                        width = 18.dp.toPx(),
-                                        cap = StrokeCap.Round,
-                                        join = StrokeJoin.Round
-                                    )
+                                    style = Stroke(width = trackWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
                             }
                         }
 
-                        // 4. ACTIVE LIVE TRACE DRAWN REAL-TIME WITH FORGIVING HIT-BOX
-                        if (userLiveTrace.size > 1 && currentStrokeIndex < activeStrokes.size) {
-                            val livePath = Path().apply {
-                                moveTo(userLiveTrace[0].x, userLiveTrace[0].y)
-                                for (i in 1 until userLiveTrace.size) {
-                                    lineTo(userLiveTrace[i].x, userLiveTrace[i].y)
-                                }
-                            }
-                            drawPath(
-                                path = livePath,
-                                color = currentItem.strokeColor.copy(alpha = 0.85f),
-                                style = Stroke(
-                                    width = 18.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
-                            )
-                        }
-
-                        // 5. PULSATING START GUIDE BADGE FOR CURRENT STROKE
+                        // 3. ACTIVE STROKE PROGRESS FILL
                         if (!isCompleted && currentStrokeIndex < activeStrokes.size) {
-                            val targetStroke = activeStrokes[currentStrokeIndex]
-                            if (targetStroke.isNotEmpty()) {
-                                val startPt = Offset(targetStroke[0].x * w, targetStroke[0].y * h)
-                                drawCircle(
-                                    color = SunnyYellow.copy(alpha = 0.55f),
-                                    radius = 24.dp.toPx() * pulseScale,
-                                    center = startPt
-                                )
-                                drawCircle(
-                                    color = SunnyYellow,
-                                    radius = 16.dp.toPx(),
-                                    center = startPt
+                            val activePts = activeStrokes[currentStrokeIndex]
+                            if (strokeProgressIdx >= 1) {
+                                val partialPts = activePts.subList(0, (strokeProgressIdx + 1).coerceAtMost(activePts.size))
+                                drawPath(
+                                    path = buildSmoothStrokePath(partialPts, w, h),
+                                    color = currentItem.strokeColor,
+                                    style = Stroke(width = trackWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
                             }
+
+                            // 4. DIRECTIONAL ARROW
+                            val arrowFromIdx = strokeProgressIdx.coerceIn(0, activePts.lastIndex)
+                            val arrowToIdx = (arrowFromIdx + 5).coerceAtMost(activePts.lastIndex)
+                            if (arrowToIdx > arrowFromIdx) {
+                                drawPath(
+                                    path = buildArrowPath(
+                                        Offset(activePts[arrowFromIdx].x * w, activePts[arrowFromIdx].y * h),
+                                        Offset(activePts[arrowToIdx].x * w, activePts[arrowToIdx].y * h),
+                                        9.dp.toPx()
+                                    ),
+                                    color = currentItem.strokeColor.copy(alpha = 0.85f),
+                                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+
+                            // 5. PULSATING YELLOW GUIDE PUCK
+                            val puckPt = Offset(activePts[arrowFromIdx].x * w, activePts[arrowFromIdx].y * h)
+                            drawCircle(
+                                color = SunnyYellow.copy(alpha = 0.45f),
+                                radius = 22.dp.toPx() * pulseScale,
+                                center = puckPt
+                            )
+                            drawCircle(
+                                color = SunnyYellow,
+                                radius = 14.dp.toPx(),
+                                center = puckPt
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = 14.dp.toPx(),
+                                center = puckPt,
+                                style = Stroke(width = 2.5.dp.toPx())
+                            )
                         }
                     }
 
@@ -466,6 +446,48 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
                     }
                 }
             }
+            }
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(0.27f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color.White.copy(alpha = 0.72f))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(things) { index, item ->
+                            thingPill(index, item, Modifier.fillMaxWidth())
+                        }
+                    }
+                    tracingStage(Modifier.weight(0.73f).fillMaxSize())
+                }
+            } else {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    itemsIndexed(things) { index, item ->
+                        thingPill(index, item, Modifier)
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                tracingStage(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
         }
 
         // Celebration Confetti
@@ -483,7 +505,7 @@ fun ThingsDotsScreen(onBack: () -> Unit) {
  */
 private fun getCartoonThings(): List<CartoonThingInfo> {
     return listOf(
-        // 1. FLOWER (Center circle, 5 distinct rounded petals, stem, leaves)
+        // 1. PRETTY FLOWER: Smooth round center, 5 plump rounded petals, curved stem & teardrop leaves
         CartoonThingInfo(
             id = "flower",
             enName = "Pretty Flower",
@@ -493,36 +515,26 @@ private fun getCartoonThings(): List<CartoonThingInfo> {
             strokeColor = CandyCoral,
             playSound = { SoundEngine.playChime() },
             strokes = listOf(
-                // Stroke 0: Center Circle
-                listOf(
-                    Offset(0.50f, 0.30f), Offset(0.56f, 0.32f), Offset(0.58f, 0.38f),
-                    Offset(0.56f, 0.44f), Offset(0.50f, 0.46f), Offset(0.44f, 0.44f),
-                    Offset(0.42f, 0.38f), Offset(0.44f, 0.32f), Offset(0.50f, 0.30f)
-                ),
-                // Stroke 1: 5 Distinct Rounded Petals Outer Silhouette
-                listOf(
-                    Offset(0.50f, 0.30f), Offset(0.44f, 0.20f), Offset(0.50f, 0.14f), Offset(0.56f, 0.20f), Offset(0.56f, 0.32f), // Top petal
-                    Offset(0.68f, 0.26f), Offset(0.74f, 0.34f), Offset(0.68f, 0.42f), Offset(0.58f, 0.42f), // Top-right petal
-                    Offset(0.68f, 0.48f), Offset(0.64f, 0.58f), Offset(0.54f, 0.56f), Offset(0.52f, 0.46f), // Bottom-right petal
-                    Offset(0.44f, 0.56f), Offset(0.36f, 0.58f), Offset(0.32f, 0.48f), Offset(0.42f, 0.42f), // Bottom-left petal
-                    Offset(0.32f, 0.40f), Offset(0.26f, 0.32f), Offset(0.32f, 0.24f), Offset(0.44f, 0.20f), Offset(0.50f, 0.30f)  // Top-left petal & close
-                ),
-                // Stroke 2: Stem
-                listOf(
-                    Offset(0.50f, 0.46f), Offset(0.50f, 0.60f), Offset(0.49f, 0.74f), Offset(0.50f, 0.88f)
-                ),
-                // Stroke 3: Left Leaf
-                listOf(
-                    Offset(0.50f, 0.68f), Offset(0.40f, 0.62f), Offset(0.30f, 0.64f), Offset(0.36f, 0.72f), Offset(0.50f, 0.72f)
-                ),
-                // Stroke 4: Right Leaf
-                listOf(
-                    Offset(0.50f, 0.60f), Offset(0.60f, 0.54f), Offset(0.70f, 0.56f), Offset(0.64f, 0.64f), Offset(0.50f, 0.64f)
-                )
+                // Stroke 0: Smooth round center
+                sampleEllipse(0.50f, 0.34f, 0.10f, 0.10f, startDeg = -90f, sweepDeg = 360f, steps = 20),
+                // Stroke 1: Top petal
+                sampleEllipse(0.50f, 0.18f, 0.085f, 0.095f, startDeg = 90f, sweepDeg = 360f, steps = 16),
+                // Stroke 2: Right petal
+                sampleEllipse(0.66f, 0.30f, 0.095f, 0.085f, startDeg = 180f, sweepDeg = 360f, steps = 16),
+                // Stroke 3: Bottom-right petal
+                sampleEllipse(0.60f, 0.48f, 0.088f, 0.090f, startDeg = 230f, sweepDeg = 360f, steps = 16),
+                // Stroke 4: Bottom-left petal
+                sampleEllipse(0.40f, 0.48f, 0.088f, 0.090f, startDeg = -50f, sweepDeg = 360f, steps = 16),
+                // Stroke 5: Left petal
+                sampleEllipse(0.34f, 0.30f, 0.095f, 0.085f, startDeg = 0f, sweepDeg = 360f, steps = 16),
+                // Stroke 6: Gentle curved stem
+                sampleCubic(Offset(0.50f, 0.46f), Offset(0.53f, 0.62f), Offset(0.47f, 0.76f), Offset(0.50f, 0.90f), steps = 12),
+                // Stroke 7: Plump left leaf
+                sampleCubic(Offset(0.50f, 0.70f), Offset(0.32f, 0.60f), Offset(0.28f, 0.76f), Offset(0.49f, 0.74f), steps = 14)
             )
         ),
 
-        // 2. CUTE CAR (Body silhouette, wheels, headlights, windows)
+        // 2. CUTE CAR: Smooth rounded beetle roof + curved body + two round wheels
         CartoonThingInfo(
             id = "car",
             enName = "Cute Car",
@@ -532,30 +544,20 @@ private fun getCartoonThings(): List<CartoonThingInfo> {
             strokeColor = SkyVibrant,
             playSound = { SoundEngine.playCarHonk() },
             strokes = listOf(
-                // Stroke 0: Car Body Silhouette with Roof, Hood & Wheel Well Cutouts
-                listOf(
-                    Offset(0.14f, 0.68f), Offset(0.24f, 0.68f), Offset(0.32f, 0.54f), Offset(0.44f, 0.36f),
-                    Offset(0.64f, 0.36f), Offset(0.74f, 0.52f), Offset(0.85f, 0.60f), Offset(0.86f, 0.70f),
-                    Offset(0.76f, 0.70f), Offset(0.74f, 0.64f), Offset(0.64f, 0.64f), Offset(0.62f, 0.70f),
-                    Offset(0.38f, 0.70f), Offset(0.36f, 0.64f), Offset(0.26f, 0.64f), Offset(0.24f, 0.70f),
-                    Offset(0.14f, 0.68f)
-                ),
-                // Stroke 1: Front Circular Wheel
-                listOf(
-                    Offset(0.30f, 0.64f), Offset(0.36f, 0.70f), Offset(0.30f, 0.78f), Offset(0.24f, 0.70f), Offset(0.30f, 0.64f)
-                ),
-                // Stroke 2: Rear Circular Wheel
-                listOf(
-                    Offset(0.68f, 0.64f), Offset(0.74f, 0.70f), Offset(0.68f, 0.78f), Offset(0.62f, 0.70f), Offset(0.68f, 0.64f)
-                ),
-                // Stroke 3: Window Dividers & Headlight
-                listOf(
-                    Offset(0.52f, 0.38f), Offset(0.52f, 0.54f), Offset(0.70f, 0.54f)
-                )
+                // Stroke 0: Curved car body base
+                sampleCubic(Offset(0.14f, 0.66f), Offset(0.14f, 0.50f), Offset(0.24f, 0.48f), Offset(0.30f, 0.48f), steps = 8) +
+                    sampleCubic(Offset(0.30f, 0.48f), Offset(0.34f, 0.28f), Offset(0.66f, 0.28f), Offset(0.70f, 0.48f), steps = 14) +
+                    sampleCubic(Offset(0.70f, 0.48f), Offset(0.84f, 0.48f), Offset(0.88f, 0.54f), Offset(0.86f, 0.66f), steps = 8),
+                // Stroke 1: Bottom bumper line
+                sampleSegment(Offset(0.14f, 0.66f), Offset(0.86f, 0.66f), steps = 10),
+                // Stroke 2: Front round wheel
+                sampleEllipse(0.30f, 0.68f, 0.105f, 0.105f, startDeg = -90f, sweepDeg = 360f, steps = 20),
+                // Stroke 3: Rear round wheel
+                sampleEllipse(0.70f, 0.68f, 0.105f, 0.105f, startDeg = -90f, sweepDeg = 360f, steps = 20)
             )
         ),
 
-        // 3. TEDDY BEAR (Distinct head, circular ears, snout, arms & feet)
+        // 3. TEDDY BEAR: Plump round head, cute circular ears, round tummy
         CartoonThingInfo(
             id = "teddy",
             enName = "Teddy Bear",
@@ -565,34 +567,18 @@ private fun getCartoonThings(): List<CartoonThingInfo> {
             strokeColor = Color(0xFFD97706),
             playSound = { SoundEngine.playBoing() },
             strokes = listOf(
-                // Stroke 0: Head Contour
-                listOf(
-                    Offset(0.50f, 0.22f), Offset(0.62f, 0.25f), Offset(0.68f, 0.36f), Offset(0.62f, 0.46f),
-                    Offset(0.50f, 0.50f), Offset(0.38f, 0.46f), Offset(0.32f, 0.36f), Offset(0.38f, 0.25f), Offset(0.50f, 0.22f)
-                ),
-                // Stroke 1: Left Ear
-                listOf(
-                    Offset(0.36f, 0.26f), Offset(0.26f, 0.20f), Offset(0.22f, 0.12f), Offset(0.32f, 0.14f), Offset(0.42f, 0.22f)
-                ),
-                // Stroke 2: Right Ear
-                listOf(
-                    Offset(0.58f, 0.22f), Offset(0.68f, 0.14f), Offset(0.78f, 0.12f), Offset(0.74f, 0.20f), Offset(0.64f, 0.26f)
-                ),
-                // Stroke 3: Snout & Nose
-                listOf(
-                    Offset(0.50f, 0.36f), Offset(0.56f, 0.40f), Offset(0.50f, 0.44f), Offset(0.44f, 0.40f), Offset(0.50f, 0.36f)
-                ),
-                // Stroke 4: Body, Arms & Feet
-                listOf(
-                    Offset(0.38f, 0.50f), Offset(0.22f, 0.56f), Offset(0.24f, 0.66f), Offset(0.34f, 0.68f),
-                    Offset(0.34f, 0.86f), Offset(0.44f, 0.86f), Offset(0.50f, 0.78f), Offset(0.56f, 0.86f),
-                    Offset(0.66f, 0.86f), Offset(0.66f, 0.68f), Offset(0.76f, 0.66f), Offset(0.78f, 0.56f),
-                    Offset(0.62f, 0.50f)
-                )
+                // Stroke 0: Left round ear
+                sampleEllipse(0.33f, 0.20f, 0.085f, 0.085f, startDeg = 90f, sweepDeg = 360f, steps = 16),
+                // Stroke 1: Right round ear
+                sampleEllipse(0.67f, 0.20f, 0.085f, 0.085f, startDeg = 90f, sweepDeg = 360f, steps = 16),
+                // Stroke 2: Smooth round head
+                sampleEllipse(0.50f, 0.34f, 0.20f, 0.18f, startDeg = -90f, sweepDeg = 360f, steps = 24),
+                // Stroke 3: Round cuddly tummy
+                sampleEllipse(0.50f, 0.70f, 0.22f, 0.21f, startDeg = -90f, sweepDeg = 360f, steps = 24)
             )
         ),
 
-        // 4. BALLOON (Oval balloon, knot, squiggly string)
+        // 4. FLOATING BALLOON: Smooth glossy egg oval + wavy string
         CartoonThingInfo(
             id = "balloon",
             enName = "Floating Balloon",
@@ -602,24 +588,14 @@ private fun getCartoonThings(): List<CartoonThingInfo> {
             strokeColor = Color(0xFFEF4444),
             playSound = { SoundEngine.playPop() },
             strokes = listOf(
-                // Stroke 0: Oval Balloon Body
-                listOf(
-                    Offset(0.50f, 0.15f), Offset(0.68f, 0.22f), Offset(0.76f, 0.38f), Offset(0.72f, 0.54f),
-                    Offset(0.58f, 0.68f), Offset(0.50f, 0.72f), Offset(0.42f, 0.68f), Offset(0.28f, 0.54f),
-                    Offset(0.24f, 0.38f), Offset(0.32f, 0.22f), Offset(0.50f, 0.15f)
-                ),
-                // Stroke 1: Balloon Knot
-                listOf(
-                    Offset(0.50f, 0.72f), Offset(0.45f, 0.76f), Offset(0.55f, 0.76f), Offset(0.50f, 0.72f)
-                ),
-                // Stroke 2: Squiggly String
-                listOf(
-                    Offset(0.50f, 0.76f), Offset(0.44f, 0.81f), Offset(0.56f, 0.86f), Offset(0.46f, 0.91f), Offset(0.52f, 0.95f)
-                )
+                // Stroke 0: Smooth plump balloon oval
+                sampleEllipse(0.50f, 0.36f, 0.24f, 0.27f, startDeg = -90f, sweepDeg = 360f, steps = 28),
+                // Stroke 1: Curly string
+                sampleCubic(Offset(0.50f, 0.64f), Offset(0.38f, 0.73f), Offset(0.62f, 0.81f), Offset(0.49f, 0.92f), steps = 16)
             )
         ),
 
-        // 5. BIRTHDAY CAKE (Tiered cake silhouette, candles, flame)
+        // 5. BIRTHDAY CAKE: Clean rounded cake tiers + candle + teardrop flame
         CartoonThingInfo(
             id = "cake",
             enName = "Birthday Cake",
@@ -629,22 +605,19 @@ private fun getCartoonThings(): List<CartoonThingInfo> {
             strokeColor = Color(0xFFEC4899),
             playSound = { SoundEngine.playCelebrationFanfare() },
             strokes = listOf(
-                // Stroke 0: Bottom Cake Tier
-                listOf(
-                    Offset(0.18f, 0.84f), Offset(0.82f, 0.84f), Offset(0.80f, 0.64f), Offset(0.20f, 0.64f), Offset(0.18f, 0.84f)
-                ),
-                // Stroke 1: Top Cake Tier
-                listOf(
-                    Offset(0.28f, 0.64f), Offset(0.28f, 0.44f), Offset(0.72f, 0.44f), Offset(0.72f, 0.64f)
-                ),
+                // Stroke 0: Bottom cake tier
+                sampleSegment(Offset(0.20f, 0.82f), Offset(0.80f, 0.82f), steps = 8) +
+                    sampleSegment(Offset(0.80f, 0.82f), Offset(0.80f, 0.60f), steps = 6) +
+                    sampleSegment(Offset(0.80f, 0.60f), Offset(0.20f, 0.60f), steps = 8) +
+                    sampleSegment(Offset(0.20f, 0.60f), Offset(0.20f, 0.82f), steps = 6),
+                // Stroke 1: Top cake tier with rounded frosting top
+                sampleSegment(Offset(0.30f, 0.60f), Offset(0.30f, 0.42f), steps = 6) +
+                    sampleCubic(Offset(0.30f, 0.42f), Offset(0.40f, 0.38f), Offset(0.60f, 0.38f), Offset(0.70f, 0.42f), steps = 10) +
+                    sampleSegment(Offset(0.70f, 0.42f), Offset(0.70f, 0.60f), steps = 6),
                 // Stroke 2: Birthday Candle
-                listOf(
-                    Offset(0.48f, 0.44f), Offset(0.48f, 0.28f), Offset(0.52f, 0.28f), Offset(0.52f, 0.44f)
-                ),
-                // Stroke 3: Candle Flame
-                listOf(
-                    Offset(0.50f, 0.28f), Offset(0.44f, 0.22f), Offset(0.50f, 0.15f), Offset(0.56f, 0.22f), Offset(0.50f, 0.28f)
-                )
+                sampleSegment(Offset(0.50f, 0.39f), Offset(0.50f, 0.24f), steps = 8),
+                // Stroke 3: Teardrop Candle Flame
+                sampleEllipse(0.50f, 0.17f, 0.045f, 0.065f, startDeg = 90f, sweepDeg = 360f, steps = 14)
             )
         )
     )

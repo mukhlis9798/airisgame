@@ -1,131 +1,76 @@
-# 🎈 Airis Game — Toddler & Preschool Early Learning App
+# Airis World — Toddler & Preschool Early Learning App
 
+[![Version](https://img.shields.io/badge/Version-1.3.5-ff5c6c.svg)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-purple.svg)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20(Material%203)-blue.svg)](https://developer.android.com/jetpack/compose)
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)](#)
 
-**Airis Game** is a vibrant, interactive, bilingual early-learning application designed specifically for toddlers and preschoolers (ages 1 to 5). Built with **Jetpack Compose (Material 3)** and **Kotlin**, the app provides a safe, ad-free, and engaging digital playground combining touch gestures, colorful visuals, real-life photography, low-latency audio, native screen pinning locks, and spoken pronunciation in English and Bahasa Melayu.
+**Airis World** is a joyful, bilingual (**English & Bahasa Melayu**) early-learning app designed for toddlers and preschoolers (ages 1–5). Built with **Jetpack Compose (Material 3)** and **Kotlin**, it features rounded kid-friendly **Fredoka** typography, animated themed worlds, **724 offline warm Mommy neural voice clips**, real animal & vehicle audio, a Star Sticker Book, full portrait/landscape adaptive layouts, and native toddler safety pinning.
 
----
-
-## 🌟 Key Features & Activities
-
-### 🔤 1. ABC Phonics & Vocabulary
-- **Full A–Z Bilingual Learning**: Supports both **English** and **Bahasa Melayu** with real-time switching.
-- **Real-World Photos**: Every letter features authentic photography suited for toddler recognition:
-  - **English**: Apple, Ball, Cat, Dog, Elephant, Fish, Giraffe, etc.
-  - **Bahasa Melayu**: Epal, Bola, Cawan, Daun, Ikan, Zirafah, Kereta, etc.
-- **Spoken Phonics & Word Audio**: Integrated text-to-speech engine speaks the letter name, phonetic sound, and corresponding vocabulary.
-
-### 🔢 2. 123 Numbers & Counting (1 to 10)
-- **Interactive Tap-to-Count**: Toddlers tap each item (1 Sun, 2 Cats, 3 Apples, 4 Cars, 5 Stars, 6 Fish, 7 Balloons, 8 Flowers, 9 Bananas, 10 Bees).
-- **Audio Feedback**: Speaks numbers in order ("Satu", "Dua", "Tiga" / "One", "Two", "Three") with celebratory fanfare and confetti upon completing each count.
-- **Tactile Haptics**: Subtle tactile clicks on each tapped item reinforce motor-skill development.
-
-### 🕌 3. Hijaiyah (Arabic Alphabet)
-- Complete Arabic alphabet cards (Alif to Ya) with correct phonetic pronunciations.
-- Large, colorful toddler-friendly touch targets with gentle bouncing animations.
-
-### 🦁 4. Animals & Sounds
-- **20+ Interactive Animals**: Ape, Bee, Cat, Chicken, Cow, Dog, Duck, Elephant, Frog, Horse, Leopard, Lion, Owl, Penguin, Pig, Rooster, Sheep, Tiger, Wolf, Zebra.
-- **Preloaded Low-Latency Audio**: Built with Android's native `SoundPool` for sub-15ms instant animal cries without playback delays.
-
-### 🚗 5. Vehicles & Transportation
-- **11 Transportation Modes**: Airplane, Ambulance, Bicycle, Boat, Bus, Car, Firetruck, Helicopter, Police Car, Rocket, Tractor, Train, Van.
-- Authentic vehicle sound effects and emergency sirens with real photos.
-
-### ✏️ 6. ABC Tracing (Authentic Typography Stencil to Solid Strokes)
-- **Authentic Educational Sans-Serif Typography**: Replaced abstract dot polygons with standard educational sans-serif letterforms across all 26 letters (A–Z) in both Capital and Small cases.
-- **Faint Letter Stencil Background**: Renders a subtle semi-transparent letter stencil background (`alpha = 0.12f`) so toddlers immediately recognize authentic letterforms.
-- **Dashed Outlines to Solid Strokes**: Initial untraced letter displays as a prominent dashed guide (`20f, 15f`). Freeform tracing with generous touch tolerance (~38.dp hit-box) converts dashed segments into thick, vibrant solid strokes (~24.dp).
-- **Single-Pointer Palm Rejection**: Ignores resting palms, wrists, and stray fingers while tracing.
-- **Audio & Visual Celebrations**: Plays positive sparkle feedback, triggers gentle haptic ticks on stroke completion, and launches fanfare and confetti upon completing the letter.
-
-### 🎨 7. Cartoon Silhouettes Tracing (Flower, Car, Teddy, Balloon, Cake)
-- **Distinct Cartoon Line-Art Paths**: Replaced generic loops of dots with instantly recognizable cartoon silhouettes:
-  - 🌸 **Flower**: Center circle, 5 distinct rounded petals, stem, and leaves.
-  - 🚗 **Cute Car**: Aerodynamic car body silhouette with wheels, headlights, and windows.
-  - 🧸 **Teddy Bear**: Distinct head with circular ears, snout, body, arms, and feet.
-  - 🎈 **Floating Balloon**: Oval balloon body with knot and squiggly trailing string.
-  - 🎂 **Birthday Cake**: Tiered cake silhouette with decorative candles and flames.
-- **Playful Dashed Outlines to Solid Lines**: Freeform tracing converts dashed outlines into vibrant solid colored lines.
-- **Spring Bounce Illustration Reveal**: When the full silhouette is traced, a bouncy spring transition reveals the fully colored cartoon illustration, accompanied by matching sound effects (e.g., car honk, chime, balloon pop, fanfare), haptics, and celebration confetti.
-
-### 🎨 8. 7-Color Rainbow Snap Game
-- **All 7 Rainbow Colors**: 🍎 Red (*Merah*), 🍊 Orange (*Oren*), ⭐ Yellow (*Kuning*), 🐸 Green (*Hijau*), 🐬 Blue (*Biru*), 🍇 Purple (*Ungu*), and 🌸 Pink (*Merah Jambu*).
-- **Designed for Pre-Literate Toddlers**: Rich color-coded backgrounds, bold matching borders, and semi-transparent ghost silhouettes allow toddlers to recognize colors without reading.
-- **3 Progressive Play Modes**:
-  - ⭐ **Round 1 (3 Primary Colors)**: Red, Blue, Yellow — ideal for young toddlers.
-  - 🌸 **Round 2 (4 Colors)**: Green, Orange, Purple, Pink.
-  - 🌈 **Full Rainbow (7 Colors)**: All seven vibrant rainbow colors on screen!
-- **Dual Input Modes**: Supports both fluid finger-dragging with magnetic snap physics AND instant tap-to-snap for tiny fingers.
-
-### 🔷 9. Shapes & Geometry
-- Circle, Square, Triangle, Star, Heart, Rectangle, Oval, and Diamond.
-- Interactive animations and clear bilingual voiceovers.
-
-### 🎹 10. Musical Xylophone
-- 8-key colorful xylophone tuned to standard musical scale frequencies with real-time waveform sound generation and visual vibration pulses.
-
-### 🎈 11. Balloon Pop & Sensory Play
-- Endless floating colorful balloons with physics-based floating motion, sharp haptic burst pulses, and snappy popping animations.
-
-### 🖍️ 12. Ultra-Fast Freehand Drawing Slate
-- **High-Performance Bitmap Caching**: Maintains an off-screen mutable `Bitmap` and native `Canvas` to render strokes at 60/120fps with zero Compose recomposition bottlenecks.
-- **Palm Rejection**: Discards extra touches when toddlers rest their hands on the screen.
-- **Brush Selector**: Fine, Medium, and Thick stroke sizes, glowing rainbow mode, and one-tap clean slate.
-
-### 🙈 13. Peekaboo Animal Surprise
-- Tap-to-uncover interactive peekaboo play that delights younger toddlers with hidden animals.
+See [CHANGELOG.md](CHANGELOG.md) for the complete version history.
 
 ---
 
-## 🛡️ Toddler Safety & Parental Controls
+## Key Features & Activities (14 Screens)
 
-### 🔒 Native Screen Pinning & Lock Task Mode (`startLockTask`)
-- **Toddler Pin Guard**: Enables Android's native Lock Task mode and sticky immersive mode, hiding the status bar and trapping the Home/Back/Recents navigation gestures.
-- **Parent Long-Press Unlock**: A subtle, non-distracting padlock indicator requires an uninterrupted 3-second hold with a filling progress ring, followed by a Math Challenge Gate ("7 + 5 = ?") before unlocking.
+### 1. Redesigned Joyful Home Hub
+- **Hero Welcome Banner**: Airis's smiling photo with gentle bounce animation, **Golden Star counter** (opens Sticker Book), and **Quick Play**.
+- **Category Filter Pills**: *All*, *Learn*, *Sounds*, and *Play*.
+- **13 Custom Cartoon Vector Icons**: Cohesive, colorful, unmistakable toy-block tiles with tactile squish press feedback.
+- **7 Animated World Backdrops**: Drifting clouds, twinkling sparkles, sun halo, and soft rolling hills across every screen.
 
-### 🌙 Bedtime & Screen Time Timer
-- Gentle session duration limits (Off, 15m, 30m, 45m, 60m).
-- When time elapses, displays a soothing full-screen nighttime transition with starry skies, sleeping animations, and a lullaby rather than abruptly terminating the app.
+### 2. Built-In Warm Mommy Neural Voices (724 Offline Clips!)
+- **English**: `en-US-JennyNeural` (374 warm, gentle Mommy voice clips).
+- **Bahasa Melayu**: `ms-MY-YasminNeural` (350 friendly Malaysian Mommy voice clips).
+- Packaged uncompressed in `app/src/main/assets/voices/` with seamless Android TTS fallback for dynamic phrases.
+- **3 Independent Audio Channels** (persisted via `SharedPreferences`):
+  - **Voice & Learning**: Spoken words, phonics, **animals & vehicles**.
+  - **Sound Effects**: **Pops, clicks & cheers** (soft default `35%`).
+  - **Happy Music**: Gentle looping C-major music box melody with auto-ducking during speech.
 
-### 🎙️ Offline Malay Voice Pack Diagnostics
-- Diagnostic verification for Malaysian Malay (`ms_MY`) offline TTS voice data with direct shortcut to install official Google voice data packs.
+### 3. Core Learning Games
+- **ABC Phonics (`AbcScreen`)**: Full A–Z bilingual flashcards, real photos, Find Me quiz, and wiggle hint.
+- **1 2 3 Numbers (`NumbersScreen`)**: Tap-to-count real photos with numbered badges (`1..10`), star rewards, and gentle **2.2s auto-advance**. Landscape uses a **2-pane split** (left `1–10` picker grid, right full-height counting stage).
+- **Hijaiyah (`HijaiyahScreen`)**: Arabic letters with Fathah, Kasrah, and Dammah harakat vowels.
+- **Trace ABC (`AbcDotsScreen`)**: Capital & lowercase A–Z on a square workbook board with **smooth mathematical Bezier/ellipse curves**, directional arrows, glowing numbered pucks, palm rejection, and **2.2s auto-advance**. Landscape uses a **2-pane split** with a 4-column A–Z grid.
+- **Trace Things (`ThingsDotsScreen`)**: Flower, Cute Car, Teddy Bear, Floating Balloon, and Birthday Cake with smooth curves, spring-bounce reveal, matching sounds, and **2.4s auto-advance**.
+- **Animal Safari (`AnimalsScreen`)**: 20 animals with crisp real-style photos (including upgraded duck, sheep, cow & tiger!) and preloaded low-latency `SoundPool` cries.
+- **Vehicles (`TransportationScreen`)**: 13 vehicles with real photos and authentic sound effects.
+- **Color Snap (`ColorMatchScreen`)**: 3 progressive rounds (3 primary, 4 secondary, 7 rainbow colors), **shuffled non-matching bottom row**, high-contrast white circle medallions, tap/drag magnetic snapping, and non-clipping horizontal pill cards in landscape.
+- **Shapes Match (`ShapesScreen`)**: Star, Heart, Circle, Triangle, Square, and Diamond with adaptive landscape 2-pane layout.
+- **Baby Xylophone (`XylophoneScreen`)**: 8-key polyphonic xylophone with Song Guide mode.
+- **Pop Balloons (`BalloonsScreen`)**: Endless bilingual EN/BM floating balloons with bursts, haptics, and star rewards every 5 pops.
+- **Surprise Eggs (`PeekabooScreen`)**: Tap 3 times to crack open 8 cute surprise friends.
+- **Magic Draw Art Studio (`DrawingScreen`)**: Bitmap-cached 60/120fps canvas with **3 paper modes** (Paper, Chalk, Neon), **Undo (10 steps)**, Clear, **Glow brush**, Eraser, **Star/Heart/Flower/Smile stamps**, visual brush-size dot previews, and a **3-column Procreate-Kids layout in landscape**.
+- **My Stickers (`StickersScreen`)**: Star Jar & 12 unlockable photo stickers with `"New Sticker!"` celebration banners.
 
 ---
 
-## 🛠️ Tech Stack & Architecture
+## Safety, Persistence & Responsive UX
+- **Adaptive Layouts**: 2-row readable headers on narrow portrait phones (no more truncated titles), 1-row sleek headers in landscape, `navigationBarsPadding()`, and sticky immersive mode.
+- **Native Screen Pinning**: `startLockTask()` / `stopLockTask()` with a 3-second hold circular progress ring and Math Parent Gate.
+- **Bedtime Timer**: Gentle night sky lullaby screen (Off, 15m, 30m, 45m, 60m) with a **Preview Bedtime Screen** button in Parent Settings.
+- **Persistent Settings**: Language, Voice/SFX/Music volumes & mutes, TTS speed/pitch, and earned stars/stickers are saved automatically across restarts.
 
+---
+
+## Tech Stack
 - **Language**: Kotlin 2.0+
-- **UI Toolkit**: Jetpack Compose (Material 3)
-- **Audio Engines**:
-  - `SoundEngine.kt`: Android native `SoundPool` with 10 concurrent streams and raw resource preloading for sub-15ms latency.
-  - `SpeechEngine.kt`: Android native Text-To-Speech with English (`en_US`) and Malay (`ms_MY`) locale fallbacks.
-  - `AudioSettings.kt`: Persistent volume and sound preferences.
-  - `BedtimeTimerManager.kt`: Session countdown and sleep overlay state management.
-- **Architecture**: Single Activity Compose Navigation architecture with modular, self-contained screen composables under `com.pocketdev.airisgame.ui.screens`.
+- **UI**: Jetpack Compose (Material 3), bundled **Fredoka** static TTF font
+- **Audio**: `SoundPool` (sub-15ms polyphony), bundled **edge-tts neural MP3 pack** (`en-US-JennyNeural` / `ms-MY-YasminNeural`), `MediaPlayer` music box loop with ducking, `TextToSpeech` fallback
+- **Persistence**: `SharedPreferences` (`AppPreferences.kt`, `RewardManager.kt`)
+- **Build Target**: `compileSdk = 36`, `targetSdk = 36`, `minSdk = 28`, `versionCode = 9`, `versionName = "1.3.5"`
 
----
-
-## 🚀 Building & Running
-
-### Prerequisites
-- Android SDK 35 (compileSdk: 36, minSdk: 28, targetSdk: 36)
-- Java 17+ / OpenJDK 17
-- Gradle 8.14+
-
-### Build Debug APK
+## Building
 ```bash
 ./gradlew assembleDebug
 
-# Output APK path:
+# Output APK:
 # app/build/outputs/apk/debug/app-debug.apk
-# app/build/outputs/apk/debug/airisworld.apk
+# app/build/outputs/apk/debug/airisworld-v1.3.5.apk
 ```
 
 ---
 
-## 💖 Dedicated to Airis
-*A lovingly crafted early childhood education app built to make learning playful, intuitive, and joyful!*
+## Dedicated to Airis
+*Crafted with love to make early learning joyful, warm, and playful.*

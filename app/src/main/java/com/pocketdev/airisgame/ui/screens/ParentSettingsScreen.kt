@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,8 +46,11 @@ import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.AppLanguage
 import com.pocketdev.airisgame.core.BedtimeTimerManager
 import com.pocketdev.airisgame.core.LanguageManager
-import com.pocketdev.airisgame.ui.components.AppBackButton
+import com.pocketdev.airisgame.core.RewardManager
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
+import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
 import com.pocketdev.airisgame.ui.components.ToddlerButton
+import com.pocketdev.airisgame.ui.components.WorldTheme
 import com.pocketdev.airisgame.ui.theme.BubblePink
 import com.pocketdev.airisgame.ui.theme.CandyCoral
 import com.pocketdev.airisgame.ui.theme.CoralShadow
@@ -61,48 +65,41 @@ import com.pocketdev.airisgame.ui.theme.TextDark
 @Composable
 fun ParentSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val (appVersionName, appVersionCode) = remember(context) {
+        try {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            (info.versionName ?: "1.3.0") to info.longVersionCode
+        } catch (_: Exception) {
+            "1.3.0" to 4L
+        }
+    }
     var speechRate by remember { mutableStateOf(SpeechEngine.speechRate) }
     var pitch by remember { mutableStateOf(SpeechEngine.pitch) }
 
     val scrollState = rememberScrollState()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
+    HappyWorldBackdrop(theme = WorldTheme.SUNNY_PARK) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .verticalScroll(scrollState),
+                .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            ToddlerAppHeader(
+                title = if (LanguageManager.isMalay()) "Pusat Ibu Bapa" else "Parent Dashboard",
+                subtitle = "v$appVersionName",
+                onBack = onBack
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 16.dp)
+                    .verticalScroll(scrollState),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                AppBackButton(
-                    onBack = {
-                        SoundEngine.playBoing()
-                        onBack()
-                    }
-                )
-
-                Text(
-                    text = if (LanguageManager.isMalay()) "Pusat Ibu Bapa" else "Parent Dashboard",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextDark
-                )
-
-                Spacer(modifier = Modifier.size(52.dp))
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // 1. Bedtime & Screen Time Timer Card
             Card(
@@ -179,14 +176,27 @@ fun ParentSettingsScreen(onBack: () -> Unit) {
                         val secs = BedtimeTimerManager.remainingSeconds % 60
                         Text(
                             text = if (LanguageManager.isMalay())
-                                "⏳ Masa bermain berbaki: $mins minit $secs saat"
+                                "Masa bermain berbaki: $mins minit $secs saat"
                             else
-                                "⏳ Playtime remaining: $mins min $secs sec",
+                                "Playtime remaining: $mins min $secs sec",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = CandyCoral
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    ToddlerButton(
+                        text = if (LanguageManager.isMalay()) "Pratonton Skrin Tidur" else "Preview Bedtime Screen",
+                        buttonColor = MagicLavender,
+                        shadowColor = Color(0xFF5B21B6),
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 44.dp,
+                        onClick = {
+                            BedtimeTimerManager.isBedtimeActive = true
+                        }
+                    )
                 }
             }
 
@@ -303,6 +313,54 @@ fun ParentSettingsScreen(onBack: () -> Unit) {
                         )
                     )
 
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Gentle Background Music Volume
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = LanguageManager.musicVolumeLabel(),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextDark
+                            )
+                            Text(
+                                text = LanguageManager.musicVolumeSub(),
+                                fontSize = 12.sp,
+                                color = Color.Gray
+                            )
+                        }
+                        Switch(
+                            checked = !AudioSettings.isMusicMuted,
+                            onCheckedChange = { checked ->
+                                AudioSettings.isMusicMuted = !checked
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = MagicLavender
+                            )
+                        )
+                    }
+
+                    Slider(
+                        value = if (AudioSettings.isMusicMuted) 0f else AudioSettings.musicVolume,
+                        onValueChange = {
+                            AudioSettings.musicVolume = it
+                            if (AudioSettings.isMusicMuted && it > 0.05f) {
+                                AudioSettings.isMusicMuted = false
+                            }
+                        },
+                        valueRange = 0.0f..1.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MagicLavender,
+                            activeTrackColor = MagicLavender
+                        )
+                    )
+
                     Spacer(modifier = Modifier.height(14.dp))
 
                     // Speech Rate Slider
@@ -404,6 +462,19 @@ fun ParentSettingsScreen(onBack: () -> Unit) {
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
+
+                    val neuralStatusText = if (SpeechEngine.isNeuralPackReady)
+                        (if (LanguageManager.isMalay()) "Suara neural mesra kanak-kanak (EN & BM) terbina dalam sedia digunakan!" else "Built-in warm kids neural voices (EN & BM) ready!")
+                    else null
+                    if (neuralStatusText != null) {
+                        Text(
+                            text = neuralStatusText,
+                            fontSize = 13.5.sp,
+                            color = Color(0xFF15803D),
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
 
                     val malayStatusText = if (SpeechEngine.isMalayTtsAvailable)
                         (if (LanguageManager.isMalay()) "✅ Pakej Suara Bahasa Melayu sedia dipasang." else "✅ Malay Voice Data installed & ready.")
@@ -528,7 +599,22 @@ fun ParentSettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 6. Reset Stars & Stickers
+            ToddlerButton(
+                text = if (LanguageManager.isMalay()) "Tetap Semula Bintang (${RewardManager.totalStars})" else "Reset Stars & Stickers (${RewardManager.totalStars})",
+                buttonColor = Color(0xFF94A3B8),
+                shadowColor = Color(0xFF64748B),
+                modifier = Modifier.fillMaxWidth(),
+                height = 46.dp,
+                onClick = {
+                    SoundEngine.playPop()
+                    RewardManager.resetProgress()
+                }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             ToddlerButton(
                 text = if (LanguageManager.isMalay()) "Kembali Bermain" else "Resume Playing",
@@ -539,7 +625,16 @@ fun ParentSettingsScreen(onBack: () -> Unit) {
                 onClick = onBack
             )
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Airis World v$appVersionName (Build $appVersionCode)",
+                fontSize = 12.sp,
+                color = TextDark.copy(alpha = 0.55f)
+            )
+
             Spacer(modifier = Modifier.height(24.dp))
+            }
         }
     }
 }

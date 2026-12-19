@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,6 +48,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -58,9 +61,12 @@ import androidx.compose.ui.unit.sp
 import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.LanguageManager
+import com.pocketdev.airisgame.core.RewardManager
 import com.pocketdev.airisgame.ui.components.AppIconButton
 import com.pocketdev.airisgame.ui.components.ConfettiOverlay
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
 import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
+import com.pocketdev.airisgame.ui.components.WorldTheme
 import com.pocketdev.airisgame.ui.components.rememberConfettiState
 import com.pocketdev.airisgame.ui.theme.BubblePink
 import com.pocketdev.airisgame.ui.theme.CandyCoral
@@ -199,10 +205,32 @@ fun ColorMatchScreen(onBack: () -> Unit) {
     val homeCenters = remember { mutableStateMapOf<RainbowColorId, Offset>() }
 
     var allMatchedCelebration by remember { mutableStateOf(false) }
+    var shuffleSeed by remember { mutableStateOf(0) }
+
+    // Guarantee draggable cards NEVER start directly under their matching basket!
+    val shuffledDraggableItems = remember(currentItems, shuffleSeed) {
+        if (currentItems.size <= 1) {
+            currentItems
+        } else {
+            var candidate = currentItems.shuffled()
+            var attempts = 0
+            while (attempts < 12 && candidate.indices.any { candidate[it].id == currentItems[it].id }) {
+                candidate = currentItems.shuffled()
+                attempts++
+            }
+            if (candidate.indices.any { candidate[it].id == currentItems[it].id }) {
+                // Guaranteed derangement fallback: rotate left by 1
+                currentItems.drop(1) + currentItems.first()
+            } else {
+                candidate
+            }
+        }
+    }
 
     fun resetGame() {
         matchedColors.clear()
         allMatchedCelebration = false
+        shuffleSeed++
     }
 
     // Check completion of the current round
@@ -212,6 +240,7 @@ fun ColorMatchScreen(onBack: () -> Unit) {
         if (allCompleted && !allMatchedCelebration && totalRequired > 0) {
             allMatchedCelebration = true
             SoundEngine.playCelebrationFanfare()
+            RewardManager.awardStars(1)
             val celebrationText = if (LanguageManager.isMalay())
                 "Hebat Airis! Semua $totalRequired warna berjaya dipadankan!"
             else
@@ -250,20 +279,19 @@ fun ColorMatchScreen(onBack: () -> Unit) {
     }
 
     val isFullRainbow = currentRound == ColorGameRound.RAINBOW
+    val isLandscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
+    HappyWorldBackdrop(theme = WorldTheme.CANDY_CRAFT) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Header
             ToddlerAppHeader(
                 title = LanguageManager.colorMatchTitle(),
-                subtitle = if (LanguageManager.isMalay()) "Tarik & Padankan Warna" else "Magnetic Snap Matching",
+                subtitle = if (LanguageManager.isMalay()) "Tarik & Padan!" else "Drag & Snap!",
                 onBack = onBack,
                 actionSlot = {
                     AppIconButton(
@@ -343,17 +371,18 @@ fun ColorMatchScreen(onBack: () -> Unit) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (isLandscape) 4.dp else 10.dp))
 
             // SECTION 1: Target Baskets
-            Text(
-                text = if (LanguageManager.isMalay()) "🎯 Bakul Warna" else "🎯 Color Baskets",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextDark.copy(alpha = 0.75f)
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
+            if (!isLandscape) {
+                Text(
+                    text = if (LanguageManager.isMalay()) "🎯 Bakul Warna" else "🎯 Color Baskets",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextDark.copy(alpha = 0.75f)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
 
             if (!isFullRainbow) {
                 // 3 or 4 baskets in a single row
@@ -432,29 +461,29 @@ fun ColorMatchScreen(onBack: () -> Unit) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(if (isLandscape) 8.dp else if (isFullRainbow) 16.dp else 44.dp))
 
             // SECTION 2: Draggable / Tap-to-Snap Color Shapes
-            Text(
-                text = if (LanguageManager.isMalay()) "✨ Bentuk Warna (Tarik / Sentuh)" else "✨ Color Shapes (Drag / Tap)",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextDark.copy(alpha = 0.75f)
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
+            if (!isLandscape) {
+                Text(
+                    text = if (LanguageManager.isMalay()) "Bentuk Warna (Tarik / Sentuh)" else "Color Shapes (Drag / Tap)",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextDark.copy(alpha = 0.75f)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             if (!isFullRainbow) {
-                // 3 or 4 cards in a single row
+                // 3 or 4 shuffled cards in a single row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    currentItems.forEach { item ->
+                    shuffledDraggableItems.forEach { item ->
                         val isMatched = matchedColors[item.id] == true
                         val colorName = if (LanguageManager.isMalay()) item.bmName else item.enName
 
@@ -519,20 +548,19 @@ fun ColorMatchScreen(onBack: () -> Unit) {
                     }
                 }
             } else {
-                // 7 cards in 2 rows
+                // 7 shuffled cards in 2 rows
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        currentItems.take(4).forEach { item ->
+                        shuffledDraggableItems.take(4).forEach { item ->
                             val isMatched = matchedColors[item.id] == true
                             val colorName = if (LanguageManager.isMalay()) item.bmName else item.enName
                             DraggableColorCard(
@@ -599,7 +627,7 @@ fun ColorMatchScreen(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(0.78f),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        currentItems.drop(4).forEach { item ->
+                        shuffledDraggableItems.drop(4).forEach { item ->
                             val isMatched = matchedColors[item.id] == true
                             val colorName = if (LanguageManager.isMalay()) item.bmName else item.enName
                             DraggableColorCard(
@@ -688,7 +716,13 @@ private fun TargetSlot(
 
     val slotBgColor = if (isMatched) item.color.copy(alpha = 0.28f) else item.color.copy(alpha = 0.18f)
     val slotBorderColor = if (isMatched) item.color else item.color.copy(alpha = 0.70f)
-    val heightDp = if (compact) 82.dp else 128.dp
+    val isLandscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+    val heightDp = when {
+        isLandscape && compact -> 66.dp
+        isLandscape -> 88.dp
+        compact -> 82.dp
+        else -> 128.dp
+    }
 
     Box(
         modifier = modifier
@@ -793,7 +827,13 @@ private fun DraggableColorCard(
         }
     }
 
-    val heightDp = if (compact) 82.dp else 128.dp
+    val isLandscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+    val heightDp = when {
+        isLandscape && compact -> 66.dp
+        isLandscape -> 86.dp
+        compact -> 82.dp
+        else -> 128.dp
+    }
 
     Box(
         modifier = modifier
@@ -866,31 +906,75 @@ private fun DraggableColorCard(
                         .background(item.shadowColor, RoundedCornerShape(20.dp))
                 )
 
-                // Main Card Surface
+                // Main Card Surface with high-contrast white medallion around icon
                 Card(
                     modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = item.color),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = item.emoji,
-                            fontSize = if (compact) 26.sp else 40.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = displayName,
-                            fontSize = if (compact) 11.sp else 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
+                    val labelColor = if (item.id == RainbowColorId.YELLOW) TextDark else Color.White
+                    if (isLandscape) {
+                        // Horizontal pill card in landscape so icon + full label NEVER clip!
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = if (compact) 6.dp else 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (compact) 38.dp else 50.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.96f))
+                                    .border(2.dp, Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = item.emoji,
+                                    fontSize = if (compact) 21.sp else 28.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(if (compact) 5.dp else 10.dp))
+                            Text(
+                                text = displayName,
+                                fontSize = if (compact) 11.5.sp else 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = labelColor,
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (compact) 40.dp else 56.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.96f))
+                                    .border(2.dp, Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = item.emoji,
+                                    fontSize = if (compact) 22.sp else 30.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = displayName,
+                                fontSize = if (compact) 11.sp else 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = labelColor,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

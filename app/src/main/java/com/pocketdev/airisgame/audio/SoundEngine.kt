@@ -28,6 +28,9 @@ object SoundEngine {
     private var clickSoundId: Int = 0
     private var carHonkSoundId: Int = 0
     private var chimeSoundId: Int = 0
+    private var bgMusicPlayer: android.media.MediaPlayer? = null
+    private var bgMusicDuckJob: kotlinx.coroutines.Job? = null
+    @Volatile private var isBgMusicDucked: Boolean = false
 
     // Standard xylophone frequencies: C5, D5, E5, F5, G5, A5, B5, C6
     private val xyloFreqs = intArrayOf(261, 293, 329, 349, 392, 440, 493, 523)
@@ -125,9 +128,63 @@ object SoundEngine {
                         val sid = sp.load(noteFile.absolutePath, 1)
                         xyloSoundMap[freq] = sid
                     }
+
+                    // 6. Gentle looping happy music box track (C major pentatonic)
+                    val musicFile = java.io.File(soundDir, "happy_music_v1.wav")
+                    if (!musicFile.exists()) {
+                        writeWavFile(musicFile, generateHappyMusicLoopSamples(), sampleRate = 22050)
+                    }
+                    startBackgroundMusic(musicFile)
                 } catch (_: Exception) {}
             }
         } catch (_: Exception) {}
+    }
+
+    private fun startBackgroundMusic(file: java.io.File) {
+        try {
+            bgMusicPlayer?.release()
+            val mp = android.media.MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                setDataSource(file.absolutePath)
+                isLooping = true
+                prepare()
+            }
+            bgMusicPlayer = mp
+            updateBackgroundMusicVolume()
+            if (AudioSettings.effectiveMusicVolume > 0.01f) {
+                mp.start()
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun updateBackgroundMusicVolume() {
+        val mp = bgMusicPlayer ?: return
+        try {
+            val base = AudioSettings.effectiveMusicVolume
+            if (base <= 0.01f) {
+                if (mp.isPlaying) mp.pause()
+            } else {
+                val vol = (if (isBgMusicDucked) base * 0.25f else base) * 0.45f
+                mp.setVolume(vol, vol)
+                if (!mp.isPlaying) mp.start()
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun duckBackgroundMusicBriefly(durationMs: Long = 2400L) {
+        isBgMusicDucked = true
+        updateBackgroundMusicVolume()
+        bgMusicDuckJob?.cancel()
+        bgMusicDuckJob = scope.launch {
+            kotlinx.coroutines.delay(durationMs)
+            isBgMusicDucked = false
+            updateBackgroundMusicVolume()
+        }
     }
 
     /**
@@ -136,6 +193,7 @@ object SoundEngine {
     fun pauseAll() {
         try {
             soundPool?.autoPause()
+            bgMusicPlayer?.let { if (it.isPlaying) it.pause() }
         } catch (_: Exception) {}
     }
 
@@ -145,6 +203,7 @@ object SoundEngine {
     fun resumeAll() {
         try {
             soundPool?.autoResume()
+            updateBackgroundMusicVolume()
         } catch (_: Exception) {}
     }
 
@@ -153,6 +212,9 @@ object SoundEngine {
      */
     fun release() {
         try {
+            bgMusicDuckJob?.cancel()
+            bgMusicPlayer?.release()
+            bgMusicPlayer = null
             soundPool?.release()
             soundPool = null
             soundMap.clear()
@@ -169,7 +231,7 @@ object SoundEngine {
      * Plays a raw audio resource with concurrent polyphony and low latency.
      */
     fun playRawSound(resId: Int) {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
 
         val sp = soundPool ?: return
@@ -182,7 +244,7 @@ object SoundEngine {
                 // If stream failed because sound was still loading, retry briefly
                 scope.launch {
                     kotlinx.coroutines.delay(100L)
-                    val v = AudioSettings.effectiveSfxVolume
+                    val v = AudioSettings.effectiveVoiceVolume
                     if (v > 0.01f) {
                         sp.play(soundId, v, v, 1, 0, 1.0f)
                     }
@@ -194,7 +256,7 @@ object SoundEngine {
             soundMap[resId] = newSoundId
             sp.setOnLoadCompleteListener { pool, sampleId, status ->
                 if (status == 0 && sampleId == newSoundId) {
-                    val v = AudioSettings.effectiveSfxVolume
+                    val v = AudioSettings.effectiveVoiceVolume
                     if (v > 0.01f) {
                         pool.play(newSoundId, v, v, 1, 0, 1.0f)
                     }
@@ -281,7 +343,7 @@ object SoundEngine {
     }
 
     fun playCarHonk() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         val sp = soundPool
         if (sp != null && carHonkSoundId != 0) {
@@ -418,7 +480,7 @@ object SoundEngine {
     }
 
     fun playAirplaneSound() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 1.0f
@@ -438,7 +500,7 @@ object SoundEngine {
     }
 
     fun playBoatSound() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 0.9f
@@ -463,7 +525,7 @@ object SoundEngine {
     fun playTractorSound() = playTractorEngine()
 
     fun playFireTruckSiren() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 1.2f
@@ -484,7 +546,7 @@ object SoundEngine {
     }
 
     fun playAmbulanceSiren() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 1.1f
@@ -505,7 +567,7 @@ object SoundEngine {
     }
 
     fun playBicycleBell() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 0.6f
@@ -532,7 +594,7 @@ object SoundEngine {
     }
 
     fun playHelicopterRotor() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 1.2f
@@ -552,7 +614,7 @@ object SoundEngine {
     }
 
     fun playRocketThrust() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 1.3f
@@ -573,7 +635,7 @@ object SoundEngine {
     }
 
     fun playTractorEngine() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 1.2f
@@ -593,7 +655,7 @@ object SoundEngine {
     }
 
     fun playBusHorn() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveVoiceVolume
         if (volume <= 0.01f) return
         scope.launch {
             val durationSec = 0.5f
@@ -614,7 +676,7 @@ object SoundEngine {
     }
 
     fun playLullabyMelody() {
-        val volume = AudioSettings.effectiveSfxVolume
+        val volume = AudioSettings.effectiveMusicVolume
         if (volume <= 0.01f) return
         scope.launch {
             // Gentle Twinkle Twinkle lullaby notes (C4, C4, G4, G4, A4, A4, G4)
@@ -761,6 +823,68 @@ object SoundEngine {
                 val cur = buffer[targetIdx].toInt()
                 val addition = (sample * Short.MAX_VALUE * 0.4f).toInt()
                 buffer[targetIdx] = (cur + addition).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+        }
+        return buffer
+    }
+
+    /**
+     * Generates a ~9.6-second cheerful, soothing music-box melody loop in C major.
+     */
+    private fun generateHappyMusicLoopSamples(): ShortArray {
+        val sr = 22050
+        val beatSec = 0.4f
+        val melody = floatArrayOf(
+            // Happy bouncy nursery motif (C5 D5 E5 G5 | E5 G5 C6 G5 | A5 G5 E5 D5 | E5 D5 C5 -)
+            523.25f, 587.33f, 659.25f, 783.99f,
+            659.25f, 783.99f, 1046.50f, 783.99f,
+            880.00f, 783.99f, 659.25f, 587.33f,
+            659.25f, 587.33f, 523.25f, 0f,
+            // Bright answer phrase
+            659.25f, 659.25f, 783.99f, 880.00f,
+            783.99f, 659.25f, 587.33f, 0f
+        )
+        val bass = floatArrayOf(
+            261.63f, 0f, 329.63f, 0f,
+            261.63f, 0f, 392.00f, 0f,
+            220.00f, 0f, 261.63f, 0f,
+            196.00f, 0f, 261.63f, 0f,
+            261.63f, 0f, 349.23f, 0f,
+            392.00f, 0f, 261.63f, 0f
+        )
+
+        val totalSamples = (melody.size * beatSec * sr).toInt()
+        val buffer = ShortArray(totalSamples)
+
+        for (step in melody.indices) {
+            val start = (step * beatSec * sr).toInt()
+            val melFreq = melody[step]
+            if (melFreq > 10f) {
+                val len = (sr * 0.65f).toInt()
+                for (i in 0 until len) {
+                    val idx = start + i
+                    if (idx >= totalSamples) break
+                    val t = i.toFloat() / sr
+                    val attack = (t / 0.012f).coerceIn(0f, 1f)
+                    val env = attack * exp(-5.0f * t)
+                    val tone = sin(2.0 * PI * melFreq * t) + 0.25 * sin(2.0 * PI * melFreq * 2.0 * t)
+                    val v = (tone * env * Short.MAX_VALUE * 0.22f).toInt()
+                    buffer[idx] = (buffer[idx].toInt() + v).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                }
+            }
+            val bassFreq = bass[step]
+            if (bassFreq > 10f) {
+                val len = (sr * 0.75f).toInt()
+                for (i in 0 until len) {
+                    val idx = start + i
+                    if (idx >= totalSamples) break
+                    val t = i.toFloat() / sr
+                    val attack = (t / 0.02f).coerceIn(0f, 1f)
+                    val env = attack * exp(-3.8f * t)
+                    val tone = sin(2.0 * PI * bassFreq * t)
+                    val v = (tone * env * Short.MAX_VALUE * 0.14f).toInt()
+                    buffer[idx] = (buffer[idx].toInt() + v).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                }
             }
         }
         return buffer

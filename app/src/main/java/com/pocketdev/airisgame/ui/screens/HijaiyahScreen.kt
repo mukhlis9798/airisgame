@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,11 +55,14 @@ import androidx.compose.ui.unit.sp
 import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.LanguageManager
+import com.pocketdev.airisgame.core.RewardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import com.pocketdev.airisgame.ui.components.AppBackButton
 import com.pocketdev.airisgame.ui.components.ConfettiOverlay
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
 import com.pocketdev.airisgame.ui.components.ModePillButton
 import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
+import com.pocketdev.airisgame.ui.components.WorldTheme
 import com.pocketdev.airisgame.ui.components.rememberConfettiState
 import com.pocketdev.airisgame.ui.theme.BubblePink
 import com.pocketdev.airisgame.ui.theme.CandyCoral
@@ -167,11 +171,7 @@ fun HijaiyahScreen(onBack: () -> Unit) {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
+    HappyWorldBackdrop(theme = WorldTheme.SUNSET_PLAY) {
         val configuration = LocalConfiguration.current
         val screenWidth = configuration.screenWidthDp
         val gridColumns = when {
@@ -181,7 +181,9 @@ fun HijaiyahScreen(onBack: () -> Unit) {
         }
 
         Column(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
         ) {
             // Header Bar with integrated Language Switcher and Sound Settings Button
             ToddlerAppHeader(
@@ -252,6 +254,7 @@ fun HijaiyahScreen(onBack: () -> Unit) {
                                 val target = letters[targetIndex]
                                 if (item.name == target.name) {
                                     SoundEngine.playCelebrationFanfare()
+                                    RewardManager.awardStars(1)
                                     SpeechEngine.speak(
                                         if (LanguageManager.isMalay()) "Hebat! Huruf ${item.name}!" else "Great job! Letter ${item.name}!"
                                     )

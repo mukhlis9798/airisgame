@@ -11,8 +11,8 @@ plugins {
                     applicationId = "com.pocketdev.airisgame"
                     minSdk = 28
                     targetSdk = 36
-                    versionCode = 1
-                    versionName = "1.0"
+                    versionCode = 9
+                    versionName = "1.3.5"
                 }
 
                 compileOptions {
@@ -22,6 +22,7 @@ plugins {
                 kotlinOptions { jvmTarget = "17" }
                 buildFeatures { compose = true }
                 composeOptions { kotlinCompilerExtensionVersion = "1.5.10" }
+                androidResources { noCompress += "mp3" }
             }
 
             dependencies {

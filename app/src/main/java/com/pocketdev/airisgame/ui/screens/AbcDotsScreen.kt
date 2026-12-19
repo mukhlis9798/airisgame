@@ -17,16 +17,22 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,10 +71,19 @@ import androidx.compose.ui.unit.sp
 import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.LanguageManager
+import com.pocketdev.airisgame.core.RewardManager
 import com.pocketdev.airisgame.ui.components.ConfettiOverlay
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
 import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
 import com.pocketdev.airisgame.ui.components.ToddlerButton
+import com.pocketdev.airisgame.ui.components.WorldTheme
+import com.pocketdev.airisgame.ui.components.buildArrowPath
+import com.pocketdev.airisgame.ui.components.buildSmoothStrokePath
+import com.pocketdev.airisgame.ui.components.densifyStroke
 import com.pocketdev.airisgame.ui.components.rememberConfettiState
+import com.pocketdev.airisgame.ui.components.sampleCubic
+import com.pocketdev.airisgame.ui.components.sampleEllipse
+import com.pocketdev.airisgame.ui.components.sampleSegment
 import com.pocketdev.airisgame.ui.theme.CandyCoral
 import com.pocketdev.airisgame.ui.theme.CoralShadow
 import com.pocketdev.airisgame.ui.theme.SkyGradient
@@ -93,16 +108,15 @@ fun AbcDotsScreen(onBack: () -> Unit) {
     val config = LocalConfiguration.current
     val screenWidth = config.screenWidthDp
     val isTablet = screenWidth >= 600
+    val isLandscape = screenWidth > config.screenHeightDp
 
     var isCapital by remember { mutableStateOf(true) }
     var selectedLetterIndex by remember { mutableStateOf(0) }
     var currentStrokeIndex by remember { mutableStateOf(0) }
     var isCompleted by remember { mutableStateOf(false) }
 
-    // User's currently active live trace points on screen
-    val userLiveTrace = remember { mutableStateListOf<Offset>() }
-    // Which normalized points in the active stroke have been covered by the toddler's finger
-    val coveredPoints = remember { mutableStateListOf<Int>() }
+    // Sequential smooth fill progress along active stroke
+    var strokeProgressIdx by remember { mutableStateOf(0) }
 
     val infiniteTransition = rememberInfiniteTransition()
     val pulseScale by infiniteTransition.animateFloat(
@@ -116,27 +130,35 @@ fun AbcDotsScreen(onBack: () -> Unit) {
 
     val letters = remember { getEducationalLetters() }
     val currentItem = letters[selectedLetterIndex.coerceIn(0, letters.lastIndex)]
-    val activeStrokes = if (isCapital) currentItem.capitalStrokes else currentItem.smallStrokes
+    val rawStrokes = if (isCapital) currentItem.capitalStrokes else currentItem.smallStrokes
+    val activeStrokes = remember(selectedLetterIndex, isCapital) {
+        rawStrokes.map { densifyStroke(it, minStepsPerSeg = 6) }
+    }
 
     // Reset tracing state when letter or case changes
     LaunchedEffect(selectedLetterIndex, isCapital) {
         currentStrokeIndex = 0
+        strokeProgressIdx = 0
         isCompleted = false
-        userLiveTrace.clear()
-        coveredPoints.clear()
 
         val charShow = if (isCapital) currentItem.letter.uppercaseChar() else currentItem.letter.lowercaseChar()
         val word = if (LanguageManager.isMalay()) currentItem.bmWord else currentItem.enWord
         SpeechEngine.speak("$charShow. $word")
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
+    // Gently auto-advance to next letter 2.2s after tracing completes (A-Z strip stays available!)
+    LaunchedEffect(isCompleted, selectedLetterIndex, isCapital) {
+        if (isCompleted) {
+            kotlinx.coroutines.delay(2200L)
+            selectedLetterIndex = (selectedLetterIndex + 1) % letters.size
+        }
+    }
+
+    HappyWorldBackdrop(theme = WorldTheme.CANDY_CRAFT) {
         Column(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
         ) {
             // Header with non-overlapping Row (Back, Title, Lang, Sound, Lock)
             ToddlerAppHeader(
@@ -145,105 +167,102 @@ fun AbcDotsScreen(onBack: () -> Unit) {
                 onBack = onBack
             )
 
-            // Case Toggle Pills (Capital / Small)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LetterCasePill(
-                    text = LanguageManager.capitalLetters(),
-                    isActive = isCapital,
-                    activeColor = SkyVibrant,
-                    onClick = {
-                        if (!isCapital) {
-                            SoundEngine.playPop()
-                            isCapital = true
+            val caseToggleRow: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isLandscape) 4.dp else 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LetterCasePill(
+                        text = if (isLandscape) "A–Z" else LanguageManager.capitalLetters(),
+                        isActive = isCapital,
+                        activeColor = SkyVibrant,
+                        onClick = {
+                            if (!isCapital) {
+                                SoundEngine.playPop()
+                                isCapital = true
+                            }
                         }
-                    }
-                )
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                LetterCasePill(
-                    text = LanguageManager.smallLetters(),
-                    isActive = !isCapital,
-                    activeColor = CandyCoral,
-                    onClick = {
-                        if (isCapital) {
-                            SoundEngine.playPop()
-                            isCapital = false
+                    )
+                    LetterCasePill(
+                        text = if (isLandscape) "a–z" else LanguageManager.smallLetters(),
+                        isActive = !isCapital,
+                        activeColor = CandyCoral,
+                        onClick = {
+                            if (isCapital) {
+                                SoundEngine.playPop()
+                                isCapital = false
+                            }
                         }
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Quick Scrollable Alphabet Selector Bar (A to Z)
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(letters) { index, item ->
-                    val isSelected = index == selectedLetterIndex
-                    val charShow = if (isCapital) item.letter.uppercaseChar() else item.letter.lowercaseChar()
-
-                    Box(
-                        modifier = Modifier
-                            .size(if (isTablet) 46.dp else 40.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isSelected) (if (isCapital) SkyVibrant else CandyCoral)
-                                else Color.White.copy(alpha = 0.92f)
-                            )
-                            .border(
-                                1.5.dp,
-                                if (isSelected) Color.White else Color(0xFFE2E8F0),
-                                CircleShape
-                            )
-                            .clickable {
-                                if (index != selectedLetterIndex) {
-                                    SoundEngine.playPop()
-                                    selectedLetterIndex = index
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = charShow.toString(),
-                            fontSize = if (isTablet) 20.sp else 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (isSelected) Color.White else TextDark
-                        )
-                    }
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // CENTER: Tracing Card with Authentic Typography Stencil & Freeform Tracing Canvas
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
+            val letterCircle: @Composable (Int, LetterStrokeData) -> Unit = { index, item ->
+                val isSelected = index == selectedLetterIndex
+                val charShow = if (isCapital) item.letter.uppercaseChar() else item.letter.lowercaseChar()
                 Box(
+                    modifier = Modifier
+                        .size(if (isTablet) 44.dp else 38.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) (if (isCapital) SkyVibrant else CandyCoral)
+                            else Color.White.copy(alpha = 0.92f)
+                        )
+                        .border(
+                            1.5.dp,
+                            if (isSelected) Color.White else Color(0xFFE2E8F0),
+                            CircleShape
+                        )
+                        .clickable {
+                            if (index != selectedLetterIndex) {
+                                SoundEngine.playPop()
+                                selectedLetterIndex = index
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = charShow.toString(),
+                        fontSize = if (isTablet) 19.sp else 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isSelected) Color.White else TextDark
+                    )
+                }
+            }
+
+            val tracingStage: @Composable (Modifier) -> Unit = { cardMod ->
+            // CENTER: Square Tracing Card with Workbook Guides & Smooth Snapped Fill
+            Card(
+                modifier = cardMod,
+                shape = RoundedCornerShape(30.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            ) {
+                BoxWithConstraints(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
+                    val boardSide = minOf(maxWidth, maxHeight) * 0.92f
+                    val traceColor = if (isCapital) SkyVibrant else CandyCoral
+
+                    // Faint horizontal writing-guide lines behind letter (like a real kids workbook!)
+                    Canvas(modifier = Modifier.size(boardSide)) {
+                        val w = size.width
+                        val h = size.height
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), 0f)
+                        drawLine(Color(0xFFE2E8F0), Offset(w * 0.06f, h * 0.16f), Offset(w * 0.94f, h * 0.16f), 3f, pathEffect = dash)
+                        drawLine(Color(0xFFBAE6FD), Offset(w * 0.06f, h * 0.50f), Offset(w * 0.94f, h * 0.50f), 3f, pathEffect = dash)
+                        drawLine(Color(0xFFE2E8F0), Offset(w * 0.06f, h * 0.84f), Offset(w * 0.94f, h * 0.84f), 3f)
+                    }
+
+                    // Centered SQUARE Tracing Canvas — ZERO vertical stretching!
                     Canvas(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp)
+                            .size(boardSide)
+                            .aspectRatio(1f)
                             .pointerInput(selectedLetterIndex, isCapital, currentStrokeIndex, isCompleted) {
                                 if (isCompleted) return@pointerInput
 
@@ -256,42 +275,42 @@ fun AbcDotsScreen(onBack: () -> Unit) {
 
                                         if (currentStrokeIndex >= activeStrokes.size) break
                                         val targetStroke = activeStrokes[currentStrokeIndex]
-                                        val hitTolerancePx = 38.dp.toPx()
+                                        val hitTolerancePx = 44.dp.toPx()
 
                                         fun processTouch(pos: Offset) {
-                                            userLiveTrace.add(pos)
-                                            // Check distance to all points along the target educational stroke
-                                            targetStroke.forEachIndexed { ptIdx, normPt ->
-                                                val actualPt = Offset(normPt.x * canvasW, normPt.y * canvasH)
-                                                val dist = hypot(pos.x - actualPt.x, pos.y - actualPt.y)
-                                                if (dist < hitTolerancePx && !coveredPoints.contains(ptIdx)) {
-                                                    coveredPoints.add(ptIdx)
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val lookAhead = minOf(strokeProgressIdx + 10, targetStroke.lastIndex)
+                                            for (idx in strokeProgressIdx..lookAhead) {
+                                                val actualPt = Offset(targetStroke[idx].x * canvasW, targetStroke[idx].y * canvasH)
+                                                if (hypot(pos.x - actualPt.x, pos.y - actualPt.y) < hitTolerancePx) {
+                                                    if (idx > strokeProgressIdx) {
+                                                        strokeProgressIdx = idx
+                                                        if (idx % 4 == 0) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                    }
                                                 }
                                             }
 
-                                            // Stroke completed when >= 70% of points covered, or start and end both touched
-                                            val isStrokeComplete = (coveredPoints.size.toFloat() / targetStroke.size) >= 0.70f ||
-                                                    (coveredPoints.contains(0) && coveredPoints.contains(targetStroke.lastIndex) && coveredPoints.size >= 2)
+                                            val isStrokeComplete = strokeProgressIdx >= (targetStroke.lastIndex * 0.86f).toInt().coerceAtLeast(1)
 
                                             if (isStrokeComplete) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 SoundEngine.playSparkle()
-                                                userLiveTrace.clear()
-                                                coveredPoints.clear()
+                                                strokeProgressIdx = 0
                                                 currentStrokeIndex++
 
                                                 if (currentStrokeIndex >= activeStrokes.size) {
                                                     isCompleted = true
                                                     SoundEngine.playCelebrationFanfare()
-                                                    confettiState.spawn(300f, 300f, 45)
+                                                    RewardManager.awardStars(1)
+                                                    confettiState.spawn(300f, 300f, 55)
                                                     val letterChar = if (isCapital) currentItem.letter.uppercaseChar() else currentItem.letter.lowercaseChar()
                                                     val word = if (LanguageManager.isMalay()) currentItem.bmWord else currentItem.enWord
                                                     SpeechEngine.speak(
                                                         if (LanguageManager.isMalay())
-                                                            "Hebat! Huruf $letterChar! $letterChar untuk $word! ${currentItem.emoji}"
+                                                            "Hebat! Huruf $letterChar untuk $word!"
                                                         else
-                                                            "Awesome! Letter $letterChar! $letterChar is for $word! ${currentItem.emoji}"
+                                                            "Awesome! $letterChar is for $word!"
                                                     )
                                                 }
                                             }
@@ -302,17 +321,12 @@ fun AbcDotsScreen(onBack: () -> Unit) {
                                         while (true) {
                                             val event = awaitPointerEvent()
                                             val change = event.changes.firstOrNull { it.id == activePointerId }
-                                            if (change == null || !change.pressed) {
-                                                userLiveTrace.clear()
-                                                break
-                                            }
+                                            if (change == null || !change.pressed) break
                                             if (change.positionChanged()) {
                                                 processTouch(change.position)
                                                 change.consume()
                                             }
-                                            if (isCompleted || currentStrokeIndex >= activeStrokes.size) {
-                                                break
-                                            }
+                                            if (isCompleted || currentStrokeIndex >= activeStrokes.size) break
                                         }
                                     }
                                 }
@@ -320,42 +334,23 @@ fun AbcDotsScreen(onBack: () -> Unit) {
                     ) {
                         val w = size.width
                         val h = size.height
-                        val letterChar = if (isCapital) currentItem.letter.uppercaseChar() else currentItem.letter.lowercaseChar()
-                        val letterStr = letterChar.toString()
+                        val trackWidth = (w * 0.13f).coerceIn(22.dp.toPx(), 42.dp.toPx())
 
-                        // 1. FAINT AUTHENTIC LETTER STENCIL BACKGROUND (alpha = 0.12f)
-                        drawIntoCanvas { canvas ->
-                            val paint = Paint().apply {
-                                color = android.graphics.Color.BLACK
-                                alpha = (255 * 0.12f).toInt()
-                                textSize = size.minDimension * 0.82f
-                                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                                textAlign = Paint.Align.CENTER
-                                isAntiAlias = true
-                            }
-                            val bounds = Rect()
-                            paint.getTextBounds(letterStr, 0, letterStr.length, bounds)
-                            val textY = (h / 2f) + (bounds.height() / 2f) - bounds.bottom
-                            canvas.nativeCanvas.drawText(letterStr, w / 2f, textY, paint)
-                        }
-
-                        // 2. UNTRACED STROKES AS PROMINENT DASHED OUTLINES (dash 20f, 15f)
+                        // 1. ALL UNTRACED STROKES: Soft chunky rounded letter track + neat dashed center spine
                         activeStrokes.forEachIndexed { strokeIdx, strokePts ->
                             if (strokeIdx >= currentStrokeIndex && strokePts.size > 1) {
-                                val dashedPath = Path().apply {
-                                    val start = Offset(strokePts[0].x * w, strokePts[0].y * h)
-                                    moveTo(start.x, start.y)
-                                    for (i in 1 until strokePts.size) {
-                                        val p = Offset(strokePts[i].x * w, strokePts[i].y * h)
-                                        lineTo(p.x, p.y)
-                                    }
-                                }
+                                val path = buildSmoothStrokePath(strokePts, w, h)
                                 drawPath(
-                                    path = dashedPath,
-                                    color = Color(0xFFCBD5E1),
+                                    path = path,
+                                    color = if (strokeIdx == currentStrokeIndex) Color(0xFFE2E8F0) else Color(0xFFF1F5F9),
+                                    style = Stroke(width = trackWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                                drawPath(
+                                    path = path,
+                                    color = if (strokeIdx == currentStrokeIndex) traceColor.copy(alpha = 0.55f) else Color(0xFFCBD5E1),
                                     style = Stroke(
-                                        width = 12.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(20f, 15f), 0f),
+                                        width = 3.5.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 14f), 0f),
                                         cap = StrokeCap.Round,
                                         join = StrokeJoin.Round
                                     )
@@ -363,80 +358,85 @@ fun AbcDotsScreen(onBack: () -> Unit) {
                             }
                         }
 
-                        // 3. COMPLETED STROKES LOCKED INTO SOLID VIBRANT COLORED LINES
+                        // 2. COMPLETED STROKES: Silky solid colorful strokes with subtle glossy highlight
                         activeStrokes.forEachIndexed { strokeIdx, strokePts ->
                             if (strokeIdx < currentStrokeIndex && strokePts.size > 1) {
-                                val solidPath = Path().apply {
-                                    val start = Offset(strokePts[0].x * w, strokePts[0].y * h)
-                                    moveTo(start.x, start.y)
-                                    for (i in 1 until strokePts.size) {
-                                        val p = Offset(strokePts[i].x * w, strokePts[i].y * h)
-                                        lineTo(p.x, p.y)
-                                    }
-                                }
+                                val solidPath = buildSmoothStrokePath(strokePts, w, h)
                                 drawPath(
                                     path = solidPath,
-                                    color = if (isCapital) SkyVibrant else CandyCoral,
-                                    style = Stroke(
-                                        width = 24.dp.toPx(),
-                                        cap = StrokeCap.Round,
-                                        join = StrokeJoin.Round
-                                    )
+                                    color = traceColor,
+                                    style = Stroke(width = trackWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                                drawPath(
+                                    path = solidPath,
+                                    color = Color.White.copy(alpha = 0.28f),
+                                    style = Stroke(width = trackWidth * 0.24f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
                             }
                         }
 
-                        // 4. ACTIVE LIVE TRACE DRAWN AS THICK SOLID STROKE IN REAL-TIME
-                        if (userLiveTrace.size > 1 && currentStrokeIndex < activeStrokes.size) {
-                            val livePath = Path().apply {
-                                moveTo(userLiveTrace[0].x, userLiveTrace[0].y)
-                                for (i in 1 until userLiveTrace.size) {
-                                    lineTo(userLiveTrace[i].x, userLiveTrace[i].y)
-                                }
-                            }
-                            drawPath(
-                                path = livePath,
-                                color = (if (isCapital) SkyVibrant else CandyCoral).copy(alpha = 0.85f),
-                                style = Stroke(
-                                    width = 24.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
-                            )
-                        }
-
-                        // 5. PULSATING START GUIDE BADGE FOR CURRENT STROKE
+                        // 3. ACTIVE STROKE PROGRESS FILL: Fills smoothly along the exact ideal curve!
                         if (!isCompleted && currentStrokeIndex < activeStrokes.size) {
-                            val targetStroke = activeStrokes[currentStrokeIndex]
-                            if (targetStroke.isNotEmpty()) {
-                                val startPt = Offset(targetStroke[0].x * w, targetStroke[0].y * h)
-                                // Glow
-                                drawCircle(
-                                    color = SunnyYellow.copy(alpha = 0.55f),
-                                    radius = 24.dp.toPx() * pulseScale,
-                                    center = startPt
+                            val activePts = activeStrokes[currentStrokeIndex]
+                            if (strokeProgressIdx >= 1) {
+                                val partialPts = activePts.subList(0, (strokeProgressIdx + 1).coerceAtMost(activePts.size))
+                                val partialPath = buildSmoothStrokePath(partialPts, w, h)
+                                drawPath(
+                                    path = partialPath,
+                                    color = traceColor,
+                                    style = Stroke(width = trackWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
-                                // Solid center
-                                drawCircle(
-                                    color = SunnyYellow,
-                                    radius = 16.dp.toPx(),
-                                    center = startPt
+                                drawPath(
+                                    path = partialPath,
+                                    color = Color.White.copy(alpha = 0.30f),
+                                    style = Stroke(width = trackWidth * 0.24f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
-                                // Number label inside badge
-                                drawIntoCanvas { canvas ->
-                                    val numPaint = Paint().apply {
-                                        color = android.graphics.Color.WHITE
-                                        textSize = 14.sp.toPx()
-                                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                                        textAlign = Paint.Align.CENTER
-                                        isAntiAlias = true
-                                    }
-                                    val numBounds = Rect()
-                                    val numStr = (currentStrokeIndex + 1).toString()
-                                    numPaint.getTextBounds(numStr, 0, numStr.length, numBounds)
-                                    val numY = startPt.y + (numBounds.height() / 2f) - numBounds.bottom
-                                    canvas.nativeCanvas.drawText(numStr, startPt.x, numY, numPaint)
+                            }
+
+                            // 4. DIRECTIONAL GUIDE ARROW just ahead of current puck
+                            val arrowFromIdx = strokeProgressIdx.coerceIn(0, activePts.lastIndex)
+                            val arrowToIdx = (arrowFromIdx + 5).coerceAtMost(activePts.lastIndex)
+                            if (arrowToIdx > arrowFromIdx) {
+                                val fromPt = Offset(activePts[arrowFromIdx].x * w, activePts[arrowFromIdx].y * h)
+                                val toPt = Offset(activePts[arrowToIdx].x * w, activePts[arrowToIdx].y * h)
+                                drawPath(
+                                    path = buildArrowPath(fromPt, toPt, 10.dp.toPx()),
+                                    color = traceColor.copy(alpha = 0.85f),
+                                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+
+                            // 5. PULSATING TRACING PUCK / NUMBER BADGE
+                            val puckPt = Offset(activePts[arrowFromIdx].x * w, activePts[arrowFromIdx].y * h)
+                            drawCircle(
+                                color = SunnyYellow.copy(alpha = 0.45f),
+                                radius = 24.dp.toPx() * pulseScale,
+                                center = puckPt
+                            )
+                            drawCircle(
+                                color = SunnyYellow,
+                                radius = 16.dp.toPx(),
+                                center = puckPt
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = 16.dp.toPx(),
+                                center = puckPt,
+                                style = Stroke(width = 2.5.dp.toPx())
+                            )
+                            drawIntoCanvas { canvas ->
+                                val numPaint = Paint().apply {
+                                    color = android.graphics.Color.rgb(31, 45, 61)
+                                    textSize = 14.sp.toPx()
+                                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                                    textAlign = Paint.Align.CENTER
+                                    isAntiAlias = true
                                 }
+                                val numBounds = Rect()
+                                val numStr = (currentStrokeIndex + 1).toString()
+                                numPaint.getTextBounds(numStr, 0, numStr.length, numBounds)
+                                val numY = puckPt.y + (numBounds.height() / 2f) - numBounds.bottom
+                                canvas.nativeCanvas.drawText(numStr, puckPt.x, numY, numPaint)
                             }
                         }
                     }
@@ -466,7 +466,7 @@ fun AbcDotsScreen(onBack: () -> Unit) {
                                         val charShow = if (isCapital) currentItem.letter.uppercaseChar() else currentItem.letter.lowercaseChar()
                                         val word = if (LanguageManager.isMalay()) currentItem.bmWord else currentItem.enWord
                                         Text(
-                                            text = "$charShow untuk $word!",
+                                            text = if (LanguageManager.isMalay()) "$charShow untuk $word!" else "$charShow is for $word!",
                                             fontSize = 18.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = TextDark
@@ -494,6 +494,60 @@ fun AbcDotsScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+            }
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // LEFT SIDEBAR (~29%): Case Toggle + 4-col A-Z Picker Grid
+                    Column(
+                        modifier = Modifier
+                            .weight(0.29f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color.White.copy(alpha = 0.72f))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        caseToggleRow()
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            itemsIndexed(letters) { idx, item ->
+                                letterCircle(idx, item)
+                            }
+                        }
+                    }
+                    // RIGHT STAGE (~71%): Huge Full-Height Square Tracing Canvas!
+                    tracingStage(Modifier.weight(0.71f).fillMaxSize())
+                }
+            } else {
+                caseToggleRow()
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(letters) { idx, item ->
+                        letterCircle(idx, item)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                tracingStage(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                )
             }
         }
 
@@ -545,297 +599,317 @@ private fun getEducationalLetters(): List<LetterStrokeData> {
         // A
         LetterStrokeData('A', "Apple", "Ayam", "🍎",
             capitalStrokes = listOf(
-                listOf(Offset(0.25f, 0.82f), Offset(0.33f, 0.60f), Offset(0.42f, 0.38f), Offset(0.50f, 0.16f)),
-                listOf(Offset(0.50f, 0.16f), Offset(0.58f, 0.38f), Offset(0.67f, 0.60f), Offset(0.75f, 0.82f)),
-                listOf(Offset(0.35f, 0.54f), Offset(0.50f, 0.54f), Offset(0.65f, 0.54f))
+                sampleSegment(Offset(0.24f, 0.82f), Offset(0.50f, 0.16f), 14),
+                sampleSegment(Offset(0.50f, 0.16f), Offset(0.76f, 0.82f), 14),
+                sampleSegment(Offset(0.35f, 0.56f), Offset(0.65f, 0.56f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.66f, 0.46f), Offset(0.50f, 0.38f), Offset(0.34f, 0.52f), Offset(0.34f, 0.70f), Offset(0.50f, 0.82f), Offset(0.66f, 0.75f)),
-                listOf(Offset(0.66f, 0.38f), Offset(0.66f, 0.60f), Offset(0.66f, 0.82f))
+                sampleEllipse(0.47f, 0.62f, 0.17f, 0.20f, startDeg = -35f, sweepDeg = 350f, steps = 28),
+                sampleSegment(Offset(0.64f, 0.42f), Offset(0.64f, 0.82f), 12)
             )
         ),
         // B
         LetterStrokeData('B', "Ball", "Bola", "⚽",
             capitalStrokes = listOf(
-                listOf(Offset(0.28f, 0.16f), Offset(0.28f, 0.49f), Offset(0.28f, 0.82f)),
-                listOf(Offset(0.28f, 0.16f), Offset(0.65f, 0.18f), Offset(0.72f, 0.33f), Offset(0.65f, 0.49f), Offset(0.28f, 0.49f)),
-                listOf(Offset(0.28f, 0.49f), Offset(0.68f, 0.51f), Offset(0.76f, 0.66f), Offset(0.68f, 0.82f), Offset(0.28f, 0.82f))
+                sampleSegment(Offset(0.28f, 0.16f), Offset(0.28f, 0.82f), 16),
+                sampleCubic(Offset(0.28f, 0.16f), Offset(0.74f, 0.16f), Offset(0.74f, 0.49f), Offset(0.28f, 0.49f), 20),
+                sampleCubic(Offset(0.28f, 0.49f), Offset(0.80f, 0.49f), Offset(0.80f, 0.82f), Offset(0.28f, 0.82f), 20)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.30f, 0.16f), Offset(0.30f, 0.49f), Offset(0.30f, 0.82f)),
-                listOf(Offset(0.30f, 0.54f), Offset(0.50f, 0.46f), Offset(0.70f, 0.58f), Offset(0.70f, 0.74f), Offset(0.50f, 0.82f), Offset(0.30f, 0.80f))
+                sampleSegment(Offset(0.32f, 0.16f), Offset(0.32f, 0.82f), 16),
+                sampleEllipse(0.50f, 0.62f, 0.18f, 0.20f, startDeg = 180f, sweepDeg = 360f, steps = 28)
             )
         ),
         // C
         LetterStrokeData('C', "Cat", "Cawan", "🐱",
             capitalStrokes = listOf(
-                listOf(Offset(0.74f, 0.28f), Offset(0.50f, 0.16f), Offset(0.26f, 0.35f), Offset(0.24f, 0.50f), Offset(0.26f, 0.65f), Offset(0.50f, 0.82f), Offset(0.74f, 0.72f))
+                sampleEllipse(0.53f, 0.49f, 0.26f, 0.33f, startDeg = -45f, sweepDeg = -270f, steps = 28)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.70f, 0.46f), Offset(0.50f, 0.38f), Offset(0.32f, 0.52f), Offset(0.32f, 0.68f), Offset(0.50f, 0.82f), Offset(0.70f, 0.74f))
+                sampleEllipse(0.52f, 0.62f, 0.19f, 0.20f, startDeg = -40f, sweepDeg = -280f, steps = 24)
             )
         ),
         // D
         LetterStrokeData('D', "Duck", "Daun", "🦆",
             capitalStrokes = listOf(
-                listOf(Offset(0.28f, 0.16f), Offset(0.28f, 0.49f), Offset(0.28f, 0.82f)),
-                listOf(Offset(0.28f, 0.16f), Offset(0.65f, 0.20f), Offset(0.76f, 0.49f), Offset(0.65f, 0.78f), Offset(0.28f, 0.82f))
+                sampleSegment(Offset(0.28f, 0.16f), Offset(0.28f, 0.82f), 16),
+                sampleCubic(Offset(0.28f, 0.16f), Offset(0.86f, 0.16f), Offset(0.86f, 0.82f), Offset(0.28f, 0.82f), 26)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.68f, 0.52f), Offset(0.50f, 0.46f), Offset(0.32f, 0.58f), Offset(0.32f, 0.74f), Offset(0.50f, 0.82f), Offset(0.68f, 0.78f)),
-                listOf(Offset(0.68f, 0.16f), Offset(0.68f, 0.49f), Offset(0.68f, 0.82f))
+                sampleEllipse(0.49f, 0.62f, 0.18f, 0.20f, startDeg = 0f, sweepDeg = 360f, steps = 28),
+                sampleSegment(Offset(0.67f, 0.16f), Offset(0.67f, 0.82f), 16)
             )
         ),
         // E
         LetterStrokeData('E', "Elephant", "Epal", "🐘",
             capitalStrokes = listOf(
-                listOf(Offset(0.30f, 0.16f), Offset(0.30f, 0.49f), Offset(0.30f, 0.82f)),
-                listOf(Offset(0.30f, 0.16f), Offset(0.50f, 0.16f), Offset(0.72f, 0.16f)),
-                listOf(Offset(0.30f, 0.49f), Offset(0.48f, 0.49f), Offset(0.65f, 0.49f)),
-                listOf(Offset(0.30f, 0.82f), Offset(0.50f, 0.82f), Offset(0.72f, 0.82f))
+                sampleSegment(Offset(0.30f, 0.16f), Offset(0.30f, 0.82f), 14),
+                sampleSegment(Offset(0.30f, 0.16f), Offset(0.72f, 0.16f), 10),
+                sampleSegment(Offset(0.30f, 0.49f), Offset(0.64f, 0.49f), 10),
+                sampleSegment(Offset(0.30f, 0.82f), Offset(0.72f, 0.82f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.60f), Offset(0.70f, 0.60f)),
-                listOf(Offset(0.70f, 0.60f), Offset(0.68f, 0.44f), Offset(0.50f, 0.38f), Offset(0.32f, 0.52f), Offset(0.32f, 0.68f), Offset(0.50f, 0.82f), Offset(0.70f, 0.74f))
+                sampleSegment(Offset(0.31f, 0.61f), Offset(0.70f, 0.61f), 10) +
+                    sampleEllipse(0.50f, 0.61f, 0.20f, 0.21f, startDeg = 0f, sweepDeg = -315f, steps = 26)
             )
         ),
         // F
         LetterStrokeData('F', "Fish", "Feri", "🐟",
             capitalStrokes = listOf(
-                listOf(Offset(0.30f, 0.16f), Offset(0.30f, 0.49f), Offset(0.30f, 0.82f)),
-                listOf(Offset(0.30f, 0.16f), Offset(0.50f, 0.16f), Offset(0.72f, 0.16f)),
-                listOf(Offset(0.30f, 0.49f), Offset(0.48f, 0.49f), Offset(0.65f, 0.49f))
+                sampleSegment(Offset(0.30f, 0.16f), Offset(0.30f, 0.82f), 14),
+                sampleSegment(Offset(0.30f, 0.16f), Offset(0.72f, 0.16f), 10),
+                sampleSegment(Offset(0.30f, 0.49f), Offset(0.64f, 0.49f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.65f, 0.22f), Offset(0.50f, 0.16f), Offset(0.42f, 0.30f), Offset(0.42f, 0.82f)),
-                listOf(Offset(0.30f, 0.46f), Offset(0.58f, 0.46f))
+                sampleEllipse(0.55f, 0.28f, 0.12f, 0.12f, startDeg = -25f, sweepDeg = -155f, steps = 14) +
+                    sampleSegment(Offset(0.43f, 0.28f), Offset(0.43f, 0.82f), 14),
+                sampleSegment(Offset(0.30f, 0.46f), Offset(0.60f, 0.46f), 8)
             )
         ),
         // G
         LetterStrokeData('G', "Giraffe", "Gajah", "🦒",
             capitalStrokes = listOf(
-                listOf(Offset(0.74f, 0.28f), Offset(0.50f, 0.16f), Offset(0.26f, 0.35f), Offset(0.24f, 0.50f), Offset(0.26f, 0.65f), Offset(0.50f, 0.82f), Offset(0.74f, 0.70f), Offset(0.74f, 0.54f)),
-                listOf(Offset(0.74f, 0.54f), Offset(0.52f, 0.54f))
+                sampleEllipse(0.52f, 0.49f, 0.26f, 0.33f, startDeg = -42f, sweepDeg = -305f, steps = 30),
+                sampleSegment(Offset(0.76f, 0.54f), Offset(0.52f, 0.54f), 8) +
+                    sampleSegment(Offset(0.76f, 0.54f), Offset(0.76f, 0.72f), 6)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.68f, 0.46f), Offset(0.50f, 0.38f), Offset(0.34f, 0.50f), Offset(0.34f, 0.68f), Offset(0.50f, 0.76f), Offset(0.68f, 0.72f)),
-                listOf(Offset(0.68f, 0.38f), Offset(0.68f, 0.74f), Offset(0.65f, 0.90f), Offset(0.48f, 0.92f), Offset(0.34f, 0.85f))
+                sampleEllipse(0.48f, 0.60f, 0.17f, 0.19f, startDeg = 0f, sweepDeg = 360f, steps = 26),
+                sampleSegment(Offset(0.65f, 0.42f), Offset(0.65f, 0.78f), 10) +
+                    sampleEllipse(0.49f, 0.78f, 0.16f, 0.15f, startDeg = 0f, sweepDeg = 165f, steps = 16)
             )
         ),
         // H
         LetterStrokeData('H', "Horse", "Harimau", "🐴",
             capitalStrokes = listOf(
-                listOf(Offset(0.28f, 0.16f), Offset(0.28f, 0.49f), Offset(0.28f, 0.82f)),
-                listOf(Offset(0.72f, 0.16f), Offset(0.72f, 0.49f), Offset(0.72f, 0.82f)),
-                listOf(Offset(0.28f, 0.49f), Offset(0.50f, 0.49f), Offset(0.72f, 0.49f))
+                sampleSegment(Offset(0.28f, 0.16f), Offset(0.28f, 0.82f), 14),
+                sampleSegment(Offset(0.72f, 0.16f), Offset(0.72f, 0.82f), 14),
+                sampleSegment(Offset(0.28f, 0.49f), Offset(0.72f, 0.49f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.16f), Offset(0.32f, 0.49f), Offset(0.32f, 0.82f)),
-                listOf(Offset(0.32f, 0.52f), Offset(0.50f, 0.44f), Offset(0.68f, 0.56f), Offset(0.68f, 0.82f))
+                sampleSegment(Offset(0.32f, 0.16f), Offset(0.32f, 0.82f), 14),
+                sampleEllipse(0.50f, 0.58f, 0.18f, 0.16f, startDeg = 180f, sweepDeg = 180f, steps = 18) +
+                    sampleSegment(Offset(0.68f, 0.58f), Offset(0.68f, 0.82f), 8)
             )
         ),
         // I
         LetterStrokeData('I', "Ice Cream", "Ikan", "🍦",
             capitalStrokes = listOf(
-                listOf(Offset(0.50f, 0.16f), Offset(0.50f, 0.49f), Offset(0.50f, 0.82f))
+                sampleSegment(Offset(0.34f, 0.16f), Offset(0.66f, 0.16f), 8),
+                sampleSegment(Offset(0.50f, 0.16f), Offset(0.50f, 0.82f), 14),
+                sampleSegment(Offset(0.34f, 0.82f), Offset(0.66f, 0.82f), 8)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.50f, 0.44f), Offset(0.50f, 0.63f), Offset(0.50f, 0.82f)),
-                listOf(Offset(0.50f, 0.24f), Offset(0.50f, 0.28f))
+                sampleSegment(Offset(0.50f, 0.42f), Offset(0.50f, 0.82f), 12),
+                sampleEllipse(0.50f, 0.25f, 0.025f, 0.025f, startDeg = 0f, sweepDeg = 360f, steps = 10)
             )
         ),
         // J
         LetterStrokeData('J', "Juice", "Jagung", "🧃",
             capitalStrokes = listOf(
-                listOf(Offset(0.66f, 0.16f), Offset(0.66f, 0.60f), Offset(0.56f, 0.78f), Offset(0.40f, 0.82f), Offset(0.28f, 0.72f))
+                sampleSegment(Offset(0.64f, 0.16f), Offset(0.64f, 0.62f), 12) +
+                    sampleEllipse(0.46f, 0.62f, 0.18f, 0.20f, startDeg = 0f, sweepDeg = 165f, steps = 18)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.58f, 0.42f), Offset(0.58f, 0.76f), Offset(0.50f, 0.90f), Offset(0.36f, 0.88f), Offset(0.28f, 0.80f)),
-                listOf(Offset(0.58f, 0.24f), Offset(0.58f, 0.28f))
+                sampleSegment(Offset(0.58f, 0.42f), Offset(0.58f, 0.74f), 10) +
+                    sampleEllipse(0.43f, 0.74f, 0.15f, 0.16f, startDeg = 0f, sweepDeg = 165f, steps = 16),
+                sampleEllipse(0.58f, 0.25f, 0.025f, 0.025f, startDeg = 0f, sweepDeg = 360f, steps = 10)
             )
         ),
         // K
         LetterStrokeData('K', "Kite", "Kucing", "🪁",
             capitalStrokes = listOf(
-                listOf(Offset(0.30f, 0.16f), Offset(0.30f, 0.49f), Offset(0.30f, 0.82f)),
-                listOf(Offset(0.70f, 0.20f), Offset(0.50f, 0.35f), Offset(0.32f, 0.49f)),
-                listOf(Offset(0.32f, 0.49f), Offset(0.52f, 0.66f), Offset(0.72f, 0.82f))
+                sampleSegment(Offset(0.30f, 0.16f), Offset(0.30f, 0.82f), 14),
+                sampleSegment(Offset(0.72f, 0.18f), Offset(0.32f, 0.50f), 10),
+                sampleSegment(Offset(0.36f, 0.47f), Offset(0.74f, 0.82f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.16f), Offset(0.32f, 0.49f), Offset(0.32f, 0.82f)),
-                listOf(Offset(0.66f, 0.44f), Offset(0.34f, 0.63f)),
-                listOf(Offset(0.34f, 0.63f), Offset(0.68f, 0.82f))
+                sampleSegment(Offset(0.32f, 0.16f), Offset(0.32f, 0.82f), 14),
+                sampleSegment(Offset(0.66f, 0.44f), Offset(0.34f, 0.63f), 9),
+                sampleSegment(Offset(0.38f, 0.60f), Offset(0.68f, 0.82f), 9)
             )
         ),
         // L
         LetterStrokeData('L', "Lion", "Lembu", "🦁",
             capitalStrokes = listOf(
-                listOf(Offset(0.32f, 0.16f), Offset(0.32f, 0.49f), Offset(0.32f, 0.82f)),
-                listOf(Offset(0.32f, 0.82f), Offset(0.52f, 0.82f), Offset(0.72f, 0.82f))
+                sampleSegment(Offset(0.32f, 0.16f), Offset(0.32f, 0.82f), 14),
+                sampleSegment(Offset(0.32f, 0.82f), Offset(0.72f, 0.82f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.50f, 0.16f), Offset(0.50f, 0.49f), Offset(0.50f, 0.82f))
+                sampleSegment(Offset(0.50f, 0.16f), Offset(0.50f, 0.82f), 14)
             )
         ),
         // M
         LetterStrokeData('M', "Monkey", "Monyet", "🐒",
             capitalStrokes = listOf(
-                listOf(Offset(0.22f, 0.82f), Offset(0.22f, 0.49f), Offset(0.22f, 0.16f)),
-                listOf(Offset(0.22f, 0.16f), Offset(0.36f, 0.40f), Offset(0.50f, 0.60f)),
-                listOf(Offset(0.50f, 0.60f), Offset(0.64f, 0.40f), Offset(0.78f, 0.16f)),
-                listOf(Offset(0.78f, 0.16f), Offset(0.78f, 0.49f), Offset(0.78f, 0.82f))
+                sampleSegment(Offset(0.22f, 0.82f), Offset(0.22f, 0.16f), 12),
+                sampleSegment(Offset(0.22f, 0.16f), Offset(0.50f, 0.60f), 10),
+                sampleSegment(Offset(0.50f, 0.60f), Offset(0.78f, 0.16f), 10),
+                sampleSegment(Offset(0.78f, 0.16f), Offset(0.78f, 0.82f), 12)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.24f, 0.42f), Offset(0.24f, 0.62f), Offset(0.24f, 0.82f)),
-                listOf(Offset(0.24f, 0.50f), Offset(0.38f, 0.42f), Offset(0.50f, 0.54f), Offset(0.50f, 0.82f)),
-                listOf(Offset(0.50f, 0.50f), Offset(0.64f, 0.42f), Offset(0.76f, 0.54f), Offset(0.76f, 0.82f))
+                sampleSegment(Offset(0.22f, 0.42f), Offset(0.22f, 0.82f), 10),
+                sampleEllipse(0.36f, 0.56f, 0.14f, 0.14f, startDeg = 180f, sweepDeg = 180f, steps = 16) +
+                    sampleSegment(Offset(0.50f, 0.56f), Offset(0.50f, 0.82f), 8),
+                sampleEllipse(0.64f, 0.56f, 0.14f, 0.14f, startDeg = 180f, sweepDeg = 180f, steps = 16) +
+                    sampleSegment(Offset(0.78f, 0.56f), Offset(0.78f, 0.82f), 8)
             )
         ),
         // N
         LetterStrokeData('N', "Nest", "Nanas", "🪺",
             capitalStrokes = listOf(
-                listOf(Offset(0.26f, 0.82f), Offset(0.26f, 0.49f), Offset(0.26f, 0.16f)),
-                listOf(Offset(0.26f, 0.16f), Offset(0.50f, 0.49f), Offset(0.74f, 0.82f)),
-                listOf(Offset(0.74f, 0.82f), Offset(0.74f, 0.49f), Offset(0.74f, 0.16f))
+                sampleSegment(Offset(0.26f, 0.82f), Offset(0.26f, 0.16f), 12),
+                sampleSegment(Offset(0.26f, 0.16f), Offset(0.74f, 0.82f), 14),
+                sampleSegment(Offset(0.74f, 0.82f), Offset(0.74f, 0.16f), 12)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.30f, 0.42f), Offset(0.30f, 0.62f), Offset(0.30f, 0.82f)),
-                listOf(Offset(0.30f, 0.52f), Offset(0.50f, 0.42f), Offset(0.70f, 0.56f), Offset(0.70f, 0.82f))
+                sampleSegment(Offset(0.31f, 0.42f), Offset(0.31f, 0.82f), 10),
+                sampleEllipse(0.50f, 0.58f, 0.19f, 0.16f, startDeg = 180f, sweepDeg = 180f, steps = 18) +
+                    sampleSegment(Offset(0.69f, 0.58f), Offset(0.69f, 0.82f), 8)
             )
         ),
         // O
         LetterStrokeData('O', "Owl", "Oren", "🦉",
             capitalStrokes = listOf(
-                listOf(Offset(0.50f, 0.16f), Offset(0.76f, 0.32f), Offset(0.78f, 0.50f), Offset(0.76f, 0.68f), Offset(0.50f, 0.84f), Offset(0.24f, 0.68f), Offset(0.22f, 0.50f), Offset(0.24f, 0.32f), Offset(0.50f, 0.16f))
+                sampleEllipse(0.50f, 0.49f, 0.27f, 0.33f, startDeg = -90f, sweepDeg = 360f, steps = 32)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.50f, 0.38f), Offset(0.70f, 0.48f), Offset(0.72f, 0.60f), Offset(0.70f, 0.72f), Offset(0.50f, 0.82f), Offset(0.30f, 0.72f), Offset(0.28f, 0.60f), Offset(0.30f, 0.48f), Offset(0.50f, 0.38f))
+                sampleEllipse(0.50f, 0.62f, 0.20f, 0.20f, startDeg = -90f, sweepDeg = 360f, steps = 28)
             )
         ),
         // P
         LetterStrokeData('P', "Penguin", "Pisang", "🐧",
             capitalStrokes = listOf(
-                listOf(Offset(0.28f, 0.16f), Offset(0.28f, 0.49f), Offset(0.28f, 0.82f)),
-                listOf(Offset(0.28f, 0.16f), Offset(0.68f, 0.18f), Offset(0.74f, 0.34f), Offset(0.68f, 0.50f), Offset(0.28f, 0.50f))
+                sampleSegment(Offset(0.29f, 0.16f), Offset(0.29f, 0.82f), 14),
+                sampleCubic(Offset(0.29f, 0.16f), Offset(0.80f, 0.16f), Offset(0.80f, 0.52f), Offset(0.29f, 0.52f), 22)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.40f), Offset(0.32f, 0.68f), Offset(0.32f, 0.94f)),
-                listOf(Offset(0.32f, 0.48f), Offset(0.52f, 0.40f), Offset(0.70f, 0.50f), Offset(0.70f, 0.66f), Offset(0.52f, 0.76f), Offset(0.32f, 0.74f))
+                sampleSegment(Offset(0.32f, 0.42f), Offset(0.32f, 0.94f), 14),
+                sampleEllipse(0.50f, 0.59f, 0.18f, 0.18f, startDeg = 180f, sweepDeg = 360f, steps = 26)
             )
         ),
         // Q
         LetterStrokeData('Q', "Queen", "Quran", "👑",
             capitalStrokes = listOf(
-                listOf(Offset(0.50f, 0.16f), Offset(0.76f, 0.32f), Offset(0.78f, 0.50f), Offset(0.76f, 0.68f), Offset(0.50f, 0.84f), Offset(0.24f, 0.68f), Offset(0.22f, 0.50f), Offset(0.24f, 0.32f), Offset(0.50f, 0.16f)),
-                listOf(Offset(0.58f, 0.68f), Offset(0.68f, 0.78f), Offset(0.78f, 0.86f))
+                sampleEllipse(0.50f, 0.49f, 0.27f, 0.33f, startDeg = -90f, sweepDeg = 360f, steps = 32),
+                sampleSegment(Offset(0.56f, 0.66f), Offset(0.78f, 0.86f), 8)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.68f, 0.46f), Offset(0.50f, 0.38f), Offset(0.32f, 0.50f), Offset(0.32f, 0.68f), Offset(0.50f, 0.76f), Offset(0.68f, 0.72f)),
-                listOf(Offset(0.68f, 0.38f), Offset(0.68f, 0.68f), Offset(0.68f, 0.94f))
+                sampleEllipse(0.48f, 0.60f, 0.18f, 0.19f, startDeg = 0f, sweepDeg = 360f, steps = 28),
+                sampleSegment(Offset(0.66f, 0.42f), Offset(0.66f, 0.94f), 14)
             )
         ),
         // R
         LetterStrokeData('R', "Rabbit", "Roti", "🐰",
             capitalStrokes = listOf(
-                listOf(Offset(0.28f, 0.16f), Offset(0.28f, 0.49f), Offset(0.28f, 0.82f)),
-                listOf(Offset(0.28f, 0.16f), Offset(0.68f, 0.18f), Offset(0.74f, 0.34f), Offset(0.68f, 0.50f), Offset(0.28f, 0.50f)),
-                listOf(Offset(0.48f, 0.50f), Offset(0.62f, 0.66f), Offset(0.74f, 0.82f))
+                sampleSegment(Offset(0.29f, 0.16f), Offset(0.29f, 0.82f), 14),
+                sampleCubic(Offset(0.29f, 0.16f), Offset(0.78f, 0.16f), Offset(0.78f, 0.50f), Offset(0.29f, 0.50f), 22),
+                sampleSegment(Offset(0.48f, 0.50f), Offset(0.74f, 0.82f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.36f, 0.40f), Offset(0.36f, 0.61f), Offset(0.36f, 0.82f)),
-                listOf(Offset(0.36f, 0.52f), Offset(0.50f, 0.40f), Offset(0.66f, 0.44f))
+                sampleSegment(Offset(0.36f, 0.42f), Offset(0.36f, 0.82f), 10),
+                sampleEllipse(0.52f, 0.58f, 0.16f, 0.16f, startDeg = 180f, sweepDeg = 145f, steps = 16)
             )
         ),
         // S
         LetterStrokeData('S', "Star", "Susu", "⭐",
             capitalStrokes = listOf(
-                listOf(Offset(0.72f, 0.28f), Offset(0.50f, 0.16f), Offset(0.30f, 0.32f), Offset(0.50f, 0.49f), Offset(0.72f, 0.66f), Offset(0.50f, 0.84f), Offset(0.28f, 0.72f))
+                sampleCubic(Offset(0.72f, 0.27f), Offset(0.54f, 0.08f), Offset(0.22f, 0.22f), Offset(0.34f, 0.42f), 16) +
+                    sampleCubic(Offset(0.34f, 0.42f), Offset(0.48f, 0.54f), Offset(0.80f, 0.58f), Offset(0.68f, 0.76f), 16) +
+                    sampleCubic(Offset(0.68f, 0.76f), Offset(0.56f, 0.88f), Offset(0.34f, 0.84f), Offset(0.26f, 0.71f), 12)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.68f, 0.48f), Offset(0.50f, 0.40f), Offset(0.34f, 0.50f), Offset(0.50f, 0.61f), Offset(0.68f, 0.72f), Offset(0.50f, 0.82f), Offset(0.32f, 0.74f))
+                sampleCubic(Offset(0.66f, 0.48f), Offset(0.54f, 0.34f), Offset(0.30f, 0.44f), Offset(0.40f, 0.58f), 14) +
+                    sampleCubic(Offset(0.40f, 0.58f), Offset(0.52f, 0.65f), Offset(0.74f, 0.66f), Offset(0.64f, 0.78f), 14) +
+                    sampleCubic(Offset(0.64f, 0.78f), Offset(0.54f, 0.86f), Offset(0.38f, 0.84f), Offset(0.32f, 0.74f), 10)
             )
         ),
         // T
         LetterStrokeData('T', "Tiger", "Topi", "🐯",
             capitalStrokes = listOf(
-                listOf(Offset(0.24f, 0.16f), Offset(0.50f, 0.16f), Offset(0.76f, 0.16f)),
-                listOf(Offset(0.50f, 0.16f), Offset(0.50f, 0.49f), Offset(0.50f, 0.82f))
+                sampleSegment(Offset(0.22f, 0.16f), Offset(0.78f, 0.16f), 12),
+                sampleSegment(Offset(0.50f, 0.16f), Offset(0.50f, 0.82f), 14)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.48f, 0.22f), Offset(0.48f, 0.68f), Offset(0.56f, 0.82f), Offset(0.66f, 0.80f)),
-                listOf(Offset(0.32f, 0.42f), Offset(0.64f, 0.42f))
+                sampleSegment(Offset(0.48f, 0.22f), Offset(0.48f, 0.70f), 12) +
+                    sampleEllipse(0.58f, 0.70f, 0.10f, 0.12f, startDeg = 180f, sweepDeg = -135f, steps = 12),
+                sampleSegment(Offset(0.32f, 0.42f), Offset(0.66f, 0.42f), 8)
             )
         ),
         // U
         LetterStrokeData('U', "Umbrella", "Ubat", "☂️",
             capitalStrokes = listOf(
-                listOf(Offset(0.28f, 0.16f), Offset(0.28f, 0.56f), Offset(0.38f, 0.78f), Offset(0.50f, 0.82f), Offset(0.62f, 0.78f), Offset(0.72f, 0.56f), Offset(0.72f, 0.16f))
+                sampleSegment(Offset(0.27f, 0.16f), Offset(0.27f, 0.58f), 10) +
+                    sampleEllipse(0.50f, 0.58f, 0.23f, 0.24f, startDeg = 180f, sweepDeg = -180f, steps = 20) +
+                    sampleSegment(Offset(0.73f, 0.58f), Offset(0.73f, 0.16f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.42f), Offset(0.32f, 0.66f), Offset(0.44f, 0.80f), Offset(0.56f, 0.80f), Offset(0.68f, 0.66f), Offset(0.68f, 0.42f)),
-                listOf(Offset(0.68f, 0.42f), Offset(0.68f, 0.62f), Offset(0.68f, 0.82f))
+                sampleSegment(Offset(0.32f, 0.42f), Offset(0.32f, 0.65f), 8) +
+                    sampleEllipse(0.50f, 0.65f, 0.18f, 0.17f, startDeg = 180f, sweepDeg = -180f, steps = 18) +
+                    sampleSegment(Offset(0.68f, 0.65f), Offset(0.68f, 0.42f), 8),
+                sampleSegment(Offset(0.68f, 0.42f), Offset(0.68f, 0.82f), 10)
             )
         ),
         // V
         LetterStrokeData('V', "Van", "Van", "🚐",
             capitalStrokes = listOf(
-                listOf(Offset(0.26f, 0.16f), Offset(0.38f, 0.49f), Offset(0.50f, 0.82f)),
-                listOf(Offset(0.50f, 0.82f), Offset(0.62f, 0.49f), Offset(0.74f, 0.16f))
+                sampleSegment(Offset(0.24f, 0.16f), Offset(0.50f, 0.82f), 12),
+                sampleSegment(Offset(0.50f, 0.82f), Offset(0.76f, 0.16f), 12)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.42f), Offset(0.50f, 0.82f)),
-                listOf(Offset(0.50f, 0.82f), Offset(0.68f, 0.42f))
+                sampleSegment(Offset(0.32f, 0.42f), Offset(0.50f, 0.82f), 10),
+                sampleSegment(Offset(0.50f, 0.82f), Offset(0.68f, 0.42f), 10)
             )
         ),
         // W
         LetterStrokeData('W', "Watermelon", "Wau", "🍉",
             capitalStrokes = listOf(
-                listOf(Offset(0.20f, 0.16f), Offset(0.28f, 0.49f), Offset(0.36f, 0.82f)),
-                listOf(Offset(0.36f, 0.82f), Offset(0.43f, 0.54f), Offset(0.50f, 0.32f)),
-                listOf(Offset(0.50f, 0.32f), Offset(0.57f, 0.54f), Offset(0.64f, 0.82f)),
-                listOf(Offset(0.64f, 0.82f), Offset(0.72f, 0.49f), Offset(0.80f, 0.16f))
+                sampleSegment(Offset(0.18f, 0.16f), Offset(0.34f, 0.82f), 10),
+                sampleSegment(Offset(0.34f, 0.82f), Offset(0.50f, 0.36f), 9),
+                sampleSegment(Offset(0.50f, 0.36f), Offset(0.66f, 0.82f), 9),
+                sampleSegment(Offset(0.66f, 0.82f), Offset(0.82f, 0.16f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.22f, 0.44f), Offset(0.36f, 0.82f)),
-                listOf(Offset(0.36f, 0.82f), Offset(0.50f, 0.52f)),
-                listOf(Offset(0.50f, 0.52f), Offset(0.64f, 0.82f)),
-                listOf(Offset(0.64f, 0.82f), Offset(0.78f, 0.44f))
+                sampleSegment(Offset(0.22f, 0.42f), Offset(0.35f, 0.82f), 9),
+                sampleSegment(Offset(0.35f, 0.82f), Offset(0.50f, 0.52f), 8),
+                sampleSegment(Offset(0.50f, 0.52f), Offset(0.65f, 0.82f), 8),
+                sampleSegment(Offset(0.65f, 0.82f), Offset(0.78f, 0.42f), 9)
             )
         ),
         // X
         LetterStrokeData('X', "Xylophone", "Xilofon", "🎹",
             capitalStrokes = listOf(
-                listOf(Offset(0.26f, 0.16f), Offset(0.50f, 0.49f), Offset(0.74f, 0.82f)),
-                listOf(Offset(0.74f, 0.16f), Offset(0.50f, 0.49f), Offset(0.26f, 0.82f))
+                sampleSegment(Offset(0.26f, 0.16f), Offset(0.74f, 0.82f), 12),
+                sampleSegment(Offset(0.74f, 0.16f), Offset(0.26f, 0.82f), 12)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.42f), Offset(0.68f, 0.82f)),
-                listOf(Offset(0.68f, 0.42f), Offset(0.32f, 0.82f))
+                sampleSegment(Offset(0.32f, 0.42f), Offset(0.68f, 0.82f), 10),
+                sampleSegment(Offset(0.68f, 0.42f), Offset(0.32f, 0.82f), 10)
             )
         ),
         // Y
         LetterStrokeData('Y', "Yo-Yo", "Yis", "🪀",
             capitalStrokes = listOf(
-                listOf(Offset(0.26f, 0.16f), Offset(0.50f, 0.49f)),
-                listOf(Offset(0.74f, 0.16f), Offset(0.50f, 0.49f)),
-                listOf(Offset(0.50f, 0.49f), Offset(0.50f, 0.82f))
+                sampleSegment(Offset(0.26f, 0.16f), Offset(0.50f, 0.50f), 9),
+                sampleSegment(Offset(0.74f, 0.16f), Offset(0.50f, 0.50f), 9),
+                sampleSegment(Offset(0.50f, 0.50f), Offset(0.50f, 0.82f), 9)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.42f), Offset(0.50f, 0.66f)),
-                listOf(Offset(0.68f, 0.42f), Offset(0.50f, 0.66f), Offset(0.38f, 0.88f), Offset(0.28f, 0.86f))
+                sampleSegment(Offset(0.32f, 0.42f), Offset(0.50f, 0.68f), 9),
+                sampleSegment(Offset(0.68f, 0.42f), Offset(0.42f, 0.90f), 12)
             )
         ),
         // Z
         LetterStrokeData('Z', "Zebra", "Zirafah", "🦓",
             capitalStrokes = listOf(
-                listOf(Offset(0.28f, 0.18f), Offset(0.50f, 0.18f), Offset(0.72f, 0.18f)),
-                listOf(Offset(0.72f, 0.18f), Offset(0.50f, 0.50f), Offset(0.28f, 0.82f)),
-                listOf(Offset(0.28f, 0.82f), Offset(0.50f, 0.82f), Offset(0.72f, 0.82f))
+                sampleSegment(Offset(0.26f, 0.18f), Offset(0.74f, 0.18f), 10),
+                sampleSegment(Offset(0.74f, 0.18f), Offset(0.26f, 0.82f), 14),
+                sampleSegment(Offset(0.26f, 0.82f), Offset(0.74f, 0.82f), 10)
             ),
             smallStrokes = listOf(
-                listOf(Offset(0.32f, 0.44f), Offset(0.68f, 0.44f)),
-                listOf(Offset(0.68f, 0.44f), Offset(0.32f, 0.82f)),
-                listOf(Offset(0.32f, 0.82f), Offset(0.68f, 0.82f))
+                sampleSegment(Offset(0.32f, 0.42f), Offset(0.68f, 0.42f), 9),
+                sampleSegment(Offset(0.68f, 0.42f), Offset(0.32f, 0.82f), 12),
+                sampleSegment(Offset(0.32f, 0.82f), Offset(0.68f, 0.82f), 9)
             )
         )
     )

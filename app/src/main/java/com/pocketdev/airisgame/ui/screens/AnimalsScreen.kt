@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,10 +52,13 @@ import com.pocketdev.airisgame.R
 import com.pocketdev.airisgame.audio.SoundEngine
 import com.pocketdev.airisgame.audio.SpeechEngine
 import com.pocketdev.airisgame.core.LanguageManager
+import com.pocketdev.airisgame.core.RewardManager
 import com.pocketdev.airisgame.ui.components.ConfettiOverlay
+import com.pocketdev.airisgame.ui.components.HappyWorldBackdrop
 import com.pocketdev.airisgame.ui.components.ModePillButton
 import com.pocketdev.airisgame.ui.components.RealImageOrEmoji
 import com.pocketdev.airisgame.ui.components.ToddlerAppHeader
+import com.pocketdev.airisgame.ui.components.WorldTheme
 import com.pocketdev.airisgame.ui.components.rememberConfettiState
 import com.pocketdev.airisgame.ui.theme.CoralShadow
 import com.pocketdev.airisgame.ui.theme.SkyGradient
@@ -145,13 +149,11 @@ fun AnimalsScreen(onBack: () -> Unit) {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SkyGradient)
-    ) {
+    HappyWorldBackdrop(theme = WorldTheme.MEADOW) {
         Column(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
         ) {
             // Universal Header with integrated Language Toggle & Audio Settings Button
             ToddlerAppHeader(
@@ -224,6 +226,7 @@ fun AnimalsScreen(onBack: () -> Unit) {
                             if (isQuizMode) {
                                 if (isTarget) {
                                     SoundEngine.playCelebrationFanfare()
+                                    RewardManager.awardStars(1)
                                     SpeechEngine.speak(
                                         if (LanguageManager.isMalay()) "Tahniah! Ini $name!" else "Great job! That's the $name!"
                                     )

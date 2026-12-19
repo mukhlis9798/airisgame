@@ -48,6 +48,13 @@ fun ModernLanguageToggle(
     modifier: Modifier = Modifier
 ) {
     val isMalay = LanguageManager.isMalay()
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val isCompact = config.screenWidthDp < 400
+    val toggleWidth = if (isCompact) 70.dp else 80.dp
+    val toggleHeight = if (isCompact) 40.dp else 44.dp
+    val pillWidth = if (isCompact) 31.dp else 36.dp
+    val slideDp = if (isCompact) 33f else 38f
+
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -69,12 +76,12 @@ fun ModernLanguageToggle(
 
     Box(
         modifier = modifier
-            .height(44.dp)
-            .width(80.dp)
+            .height(toggleHeight)
+            .width(toggleWidth)
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.White.copy(alpha = 0.94f))
-            .border(1.5.dp, Color(0xFFE2E8F0), RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(toggleHeight / 2))
+            .background(Color.White.copy(alpha = 0.96f))
+            .border(1.5.dp, Color(0xFFE2E8F0), RoundedCornerShape(toggleHeight / 2))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null
@@ -92,8 +99,8 @@ fun ModernLanguageToggle(
             modifier = Modifier
                 .padding(3.dp)
                 .fillMaxHeight()
-                .width(36.dp)
-                .offset(x = (slidePosition * 38).dp)
+                .width(pillWidth)
+                .offset(x = (slidePosition * slideDp).dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(activeColor)
         )
